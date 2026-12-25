@@ -140,11 +140,18 @@ test.group('T-UI-045 the seller stock page', (group) => {
     await createdId(w, { title: 'Organic cotton crew tee' })
     await createdId(w, { title: 'Linen shirt' })
     const props = await pageProps(w.owner, stockPath(w.shop.slug))
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'inventory', 'filters'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'inventory', 'filters', 'media_base'])
     const api = await send(w.owner, 'GET', `/api/v1/seller/shops/${w.shop.slug}/inventory`)
     assert.deepEqual(props.inventory, { items: api.body.data, meta: api.body.meta })
     assert.lengthOf((props.inventory as { items: unknown[] }).items, 2)
-    const defaults = { status: null, q: null, out_of_stock: false, sort: 'updated_desc', limit: 25 }
+    const defaults = {
+      status: null,
+      q: null,
+      out_of_stock: false,
+      low_stock: false,
+      sort: 'updated_desc',
+      limit: 25,
+    }
     assert.deepEqual(props.filters, defaults)
     const byTitle = await pageProps(
       w.owner,
@@ -158,16 +165,20 @@ test.group('T-UI-045 the seller stock page', (group) => {
       status: 'draft',
       q: 'organic',
       out_of_stock: true,
+      low_stock: false,
       sort: 'title_asc',
       limit: 50,
     })
+    const low = await pageProps(w.owner, `${stockPath(w.shop.slug)}?low_stock=true`)
+    assert.deepEqual(low.filters, { ...defaults, low_stock: true })
   })
 
   test('T-UI-045 a refused parameter redirects to the stock page without it: {label}')
     .with([
       { label: 'unknown status', query: '?status=paused&q=tee', expected: '?q=tee' },
-      { label: 'unknown parameter', query: '?low_stock=true', expected: '' },
+      { label: 'unknown parameter', query: '?warehouse=1', expected: '' },
       { label: 'refused filter value', query: '?out_of_stock=false&q=tee', expected: '?q=tee' },
+      { label: 'refused low_stock', query: '?low_stock=1&q=tee', expected: '?q=tee' },
       { label: 'unknown sort', query: '?sort=sku_asc&q=tee', expected: '?q=tee' },
       { label: 'foreign cursor', query: '?status=draft&cursor=bm9wZQ', expected: '?status=draft' },
       { label: 'NUL in the search', query: '?q=a%00b&status=draft', expected: '?status=draft' },

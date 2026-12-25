@@ -1,4 +1,4 @@
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import type { SellerProduct } from '@shared/ui/product_details'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { t } from '~/lib/i18n'
@@ -9,7 +9,7 @@ import { t } from '~/lib/i18n'
  * stock on hand and whether it is archived, active ones first, as
  * `getShopProduct` lists them. A table from `md`, in a labelled,
  * keyboard-focusable scroll region, and one card per variant below `md`.
- * Prices come from the server in paisa and are shown with `formatNPR`
+ * Prices come from the server in paisa and are shown with `formatWorkspaceNPR`
  * (docs/08 §5.11); stock on hand is the shop's own figure (04a §8.1).
  */
 type Variant = SellerProduct['variants'][number]
@@ -17,12 +17,12 @@ type Variant = SellerProduct['variants'][number]
 function price(variant: Variant) {
   return variant.price.amount_minor === 0
     ? t('seller.product.variants.no_price')
-    : formatNPR(variant.price.amount_minor)
+    : formatWorkspaceNPR(variant.price.amount_minor)
 }
 
 function compareAt(variant: Variant) {
   return variant.compare_at_price
-    ? formatNPR(variant.compare_at_price.amount_minor)
+    ? formatWorkspaceNPR(variant.compare_at_price.amount_minor)
     : t('seller.product.variants.no_compare_at')
 }
 
@@ -41,7 +41,7 @@ export function ProductVariantsSummary({ variants }: { variants: Variant[] }) {
         aria-label={t('seller.product.variants.table_label')}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrolling table region is keyboard-focusable (docs/08 §6.3)
         tabIndex={0}
-        className="hidden overflow-x-auto rounded-md border md:block"
+        className="bg-card hidden overflow-x-auto rounded-md border md:block"
       >
         <table className="w-full caption-bottom text-sm">
           <caption className="sr-only">{t('seller.product.variants.table_label')}</caption>
@@ -76,7 +76,7 @@ export function ProductVariantsSummary({ variants }: { variants: Variant[] }) {
 
       <ul className="space-y-3 md:hidden" aria-label={t('seller.product.variants.table_label')}>
         {variants.map((variant) => (
-          <li key={variant.id} className="space-y-2 rounded-md border p-4">
+          <li key={variant.id} className="bg-card space-y-2 rounded-md border p-4">
             <p className="font-medium break-words">{label(variant)}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt className="text-muted-foreground">{t('seller.product.variants.column.sku')}</dt>

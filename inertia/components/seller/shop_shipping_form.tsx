@@ -4,7 +4,7 @@ import { router } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
 import type { Problem } from '@shared/api/problem'
 import { SHIPPING_LIMITS } from '@shared/constants/limits'
-import { formatNPR, minorToRupeesText, parseRupeesToMinor } from '@shared/format/money'
+import { formatWorkspaceNPR, minorToRupeesText, parseRupeesToMinor } from '@shared/format/money'
 import {
   changedSince,
   coverageFor,
@@ -62,7 +62,7 @@ import { Revealed } from '~/components/forms/revealed'
  *   (AC-FR-SHOP-004-1).
  * - A rate per zone (A-27): the fee for one parcel, typed in rupees and
  *   turned into paisa exactly (`parseRupeesToMinor`, never a float,
- *   ADR-0007), shown back through `formatNPR`; and the delivery estimate,
+ *   ADR-0007), shown back through `formatWorkspaceNPR`; and the delivery estimate,
  *   the fastest and slowest in whole days from 0 (same day) to 30, the
  *   fastest no longer than the slowest. A zone with a chosen district needs
  *   all three; a zone without may keep a rate or none (all three empty).
@@ -478,7 +478,7 @@ export function ShopShippingForm({
                         total: offered.length,
                       })}
                     </p>
-                    <Accordion type="multiple" className="rounded-lg border">
+                    <Accordion type="multiple" className="bg-card rounded-lg border">
                       {areas.provinces.map((province) => (
                         <ProvinceDistricts
                           key={province.code}
@@ -513,7 +513,7 @@ export function ShopShippingForm({
           return (
             <fieldset
               key={zone.code}
-              className="space-y-3 rounded-lg border p-4"
+              className="bg-card space-y-3 rounded-lg border p-4"
               aria-describedby={`shipping-zone-${zone.code}-help`}
             >
               <legend className="px-1 font-medium">{zone.name}</legend>
@@ -534,7 +534,7 @@ export function ShopShippingForm({
                       description={
                         fee === null
                           ? t('seller.shipping.fee_help')
-                          : t('seller.shipping.fee_preview', { amount: formatNPR(fee) })
+                          : t('seller.shipping.fee_preview', { amount: formatWorkspaceNPR(fee) })
                       }
                       inputMode="decimal"
                       autoComplete="off"

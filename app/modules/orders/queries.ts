@@ -1,11 +1,10 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract, TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
-import { mediaPublicUrl } from '#config/storefront'
 import { InvariantViolation } from '#exceptions/programming_errors'
-import { variantPhotos } from '#modules/catalog/queries'
 import { isShopOwnAccount } from '#modules/logistics/queries'
-import { linePhoto, type LinePhoto } from '#modules/orders/domain/line_photo'
+import type { LinePhoto } from '#modules/orders/domain/line_photo'
+import type { OrderEventActorType } from '#shared/orders/event_source'
 import type { SocialValues } from '#shared/ui/social_links'
 import type { OrderStatus } from '#modules/orders/domain/order_status'
 import { shopSocials, socialValuesOf } from '#modules/shops/queries'
@@ -13,7 +12,18 @@ import type { OrderVerificationMethod } from '#modules/orders/domain/order_verif
 import type { OrderVerificationStatus } from '#modules/orders/domain/order_verification_status'
 import { missingCodStep, type CodMissingStep } from '#modules/orders/domain/cod_outcome'
 import { UNFINISHED_COURIER_STATUSES } from '#modules/orders/domain/shipment_machine'
+import type { ParcelStep } from '#modules/orders/domain/parcel_step'
 import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
+import { photosOf, shopOrderGoods, type LeadItem } from '#modules/orders/internal/line_photos'
+import { orderSearchSql, type ShopOrderSearch } from '#modules/orders/internal/order_search'
+import {
+  RECIPIENT_MASK_SQL,
+  recipientMaskSource,
+  type RecipientMaskRow,
+  type RecipientMaskSource,
+} from '#modules/orders/internal/recipient_mask'
+import { SOLD_SQL, type SalesChannel } from '#modules/orders/internal/shop_sales'
+import { COD_MISSING_SQL, PARCEL_SQL } from '#modules/orders/internal/shop_work'
 import { phoneBlindIndex } from '#modules/platform/crypto/blind_index'
 import {
   COUNTED_UP_TO,
@@ -67,6 +77,66 @@ export {
   type OrderText,
   type ParcelText,
 } from '#modules/orders/internal/order_text'
+
+// What a shop sold: the one calculation of the dashboard, the reports and their CSV (vendor
+// workspace part V1).
+export {
+  averageOrder,
+  bestSellers,
+  SALES_CHANNELS,
+  shopSales,
+  unitsSoldOf,
+  type SalesBucket,
+  type SalesChannel,
+  type SalesFilters,
+  type SizeSales,
+  type SalesTotals,
+} from '#modules/orders/internal/shop_sales'
+
+// What the reports say beside the sales by day, and the lines of their CSV (part V6a).
+export {
+  deliveryOutcomes,
+  orderOutcomes,
+  saleLines,
+  sizeSales,
+  type DeliveryOutcomes,
+  type OrderOutcomes,
+  type ReportSizeSales,
+  type SaleLine,
+} from '#modules/orders/internal/shop_report'
+
+// The work that waits for a shop, each kind counted as the orders list filters it (part V2).
+export { shopWork, type ShopWork, type ShopWorkKind } from '#modules/orders/internal/shop_work'
+export { shopCash, type ShopCash } from '#modules/orders/internal/shop_cash'
+export {
+  SHOP_CASH_SORTS,
+  shopCashLines,
+  shopCashList,
+  shopCashTotals,
+  type CashTotal,
+  type ShopCashOrder,
+  type ShopCashSort,
+} from '#modules/orders/internal/shop_cash_orders'
+
+// The shop's parcels, by what each still needs (part V4a).
+export {
+  SHOP_PARCEL_SORTS,
+  shopParcelCounts,
+  shopParcelList,
+  type ShopParcel,
+  type ShopParcelFilters,
+  type ShopParcelSort,
+} from '#modules/orders/internal/shop_parcels'
+
+// The comments on a shop order, the team's and those the courier reads (part V4b).
+export {
+  commentedShopOrder,
+  shopOrderComments,
+  type CommentedShopOrder,
+  type ShopOrderComment,
+} from '#modules/orders/internal/order_comments'
+export type { ShopOrderSearch } from '#modules/orders/internal/order_search'
+export type { RecipientMaskSource } from '#modules/orders/internal/recipient_mask'
 
 // The values of `shop_orders.status`, the `status` filter of `listShopOrders` (06 §6.3).
 export { SHOP_ORDER_STATUSES } from '#modules/orders/domain/shop_order_status'
@@ -490,20 +560,6 @@ async function linesOf(client: Reader, column: 'order_id' | 'shop_order_id', id:
       'image_url_snapshot'
     )
   return rows
-}
-
-// Each line's small photo (`linePhoto`), in the order of `rows`; the order pages only.
-async function photosOf(
-  client: Reader,
-  rows: { variant_id: string; image_url_snapshot: string | null }[]
-): Promise<LinePhoto[]> {
-  const photos = await variantPhotos(
-    rows.map((row) => row.variant_id),
-    { client }
-  )
-  return rows.map((row) =>
-    linePhoto(row.image_url_snapshot, photos.get(row.variant_id) ?? [], mediaPublicUrl)
-  )
 }
 
 export type OrderConfirmationShopOrder = Omit<OrderEmailShopOrder, 'lines'> & {
@@ -1496,10 +1552,12 @@ export async function shopOrderEmail(
  *   status)` prefix of the partial index and sorts in memory (04a §11.2).
  *
  * `sort_key` is the sort column as the cursor carries it: a time as RFC 3339 UTC with
- * microseconds, an amount as its digits. `numberStart` is the start of a shop order's
- * number, compared as text and not as a pattern, so `%` stands for itself; there is no
- * search by the customer, whose contact the list hides (07 §5.2 rule 1). `createdFrom`
- * and `createdBefore` bound `created_at` (the caller turns the `from` and `to` dates
+ * microseconds, an amount as its digits. `search` finds an order by what a seller has at
+ * hand, any of the three: the start of its number, the start of its live parcel's tracking
+ * number, or the last four digits of the recipient's phone. Both starts are compared as
+ * text and not as patterns, so `%` stands for itself. The four digits are those each row
+ * shows anyway; a whole phone or a name is never searched (07 §5.2 rule 1).
+ * `createdFrom` and `createdBefore` bound `created_at` (the caller turns the `from` and `to` dates
  * into this half-open range, 06 §3.3). `late` is the flag of 05 §6.1 for `now`,
  * written into the query (`LATE_SQL`), so the `late` filter is a condition of the
  * page's query and the cursor pages through the filtered rows; each row carries the
@@ -1548,6 +1606,10 @@ const LATE_COLUMN_SQL = `${LATE_SQL} AS late`
 const NOT_LATE_SQL = `NOT ${LATE_SQL}`
 const DELIVERED_COLUMN_SQL = `${DELIVERED_SQL} AS has_delivered_shipment`
 
+// The channel is the order's, bought in one (05 §2); a condition on `so`, as the counts need it.
+const channelSql = (is: 'IS NULL' | '= ?') =>
+  `EXISTS (SELECT 1 FROM orders AS co WHERE co.id = so.order_id AND co.purchase_channel ${is})`
+
 const CREATED = sortedTime('so.created_at', 'so.id')
 const TOTAL = sortedColumn('so.total_minor', 'so.id', 'bigint', 'so.total_minor::text')
 const DUE = sortedTime('so.acceptance_due_at', 'so.id')
@@ -1561,13 +1623,6 @@ const SHOP_ORDER_SORTED: Record<ShopOrderSort, ListOrder> = {
   due_desc: { by: DUE, direction: 'desc' },
 }
 
-// The members of the address snapshot the masked recipient is made from (07 §5.2 rule 2).
-export type RecipientMaskSource = {
-  recipientNameEnc: string | null
-  district: string
-  recipientPhoneLast4: string | null
-}
-
 export type ShopOrderListItem = {
   number: string
   orderNumber: string
@@ -1576,6 +1631,8 @@ export type ShopOrderListItem = {
   acceptanceDueAt: Date
   late: boolean
   itemCount: number
+  // The order's first line, by which the shop knows it at a glance.
+  leadItem: LeadItem
   totalMinor: number
   payment: { method: string; status: string }
   shipmentStatus: string | null
@@ -1585,10 +1642,15 @@ export type ShopOrderListItem = {
 // The filters every tab of the table shares: all but the status.
 export type ShopOrderTableFilters = {
   shopId: string
-  numberStart?: string
+  search?: ShopOrderSearch
   createdFrom?: Date
   createdBefore?: Date
   late?: boolean
+  parcel?: ParcelStep
+  codMissing?: boolean
+  // The orders that count as a sale (`shopSales`), and those of one channel.
+  sold?: boolean
+  channel?: SalesChannel
   now: Date
 }
 
@@ -1609,10 +1671,19 @@ function shopOrderConditions(filters: ShopOrderTableFilters) {
     conditions.push(condition)
     bindings.push(value)
   }
-  if (filters.numberStart !== undefined) add('starts_with(so.number, ?)', filters.numberStart)
+  if (filters.search) {
+    const search = orderSearchSql(filters.search)
+    conditions.push(search.sql)
+    bindings.push(...search.bindings)
+  }
   if (filters.createdFrom) add('so.created_at >= ?', filters.createdFrom)
   if (filters.createdBefore) add('so.created_at < ?', filters.createdBefore)
   if (filters.late !== undefined) add(filters.late ? LATE_SQL : NOT_LATE_SQL, filters.now)
+  if (filters.parcel) conditions.push(PARCEL_SQL[filters.parcel])
+  if (filters.codMissing) conditions.push(COD_MISSING_SQL)
+  if (filters.sold) conditions.push(SOLD_SQL)
+  if (filters.channel === 'unknown') conditions.push(channelSql('IS NULL'))
+  else if (filters.channel) add(channelSql('= ?'), filters.channel)
   return { sql: conditions.join(' AND '), bindings }
 }
 
@@ -1641,10 +1712,7 @@ type ShopOrderRow = {
   placed_at: Date
   late: boolean
   sort_key: string
-  recipient_name_enc: string | null
-  recipient_phone_last4: string | null
-  district: string
-}
+} & RecipientMaskRow
 
 async function shopOrderRows(
   client: Reader,
@@ -1667,16 +1735,13 @@ async function shopOrderRows(
       'o.placed_at'
     )
     .select(db.raw(LATE_COLUMN_SQL, [filters.now]))
-    .select(
-      db.raw(`o.shipping_address ->> 'recipient_name_enc' AS recipient_name_enc,
-        o.shipping_address ->> 'recipient_phone_last4' AS recipient_phone_last4,
-        coalesce(o.shipping_address ->> 'district_name_en', o.shipping_address ->> 'district_code') AS district`)
-    )
+    .select(db.raw(RECIPIENT_MASK_SQL))
   if (filters.status) query.where('so.status', filters.status)
   return inListOrder(query, SHOP_ORDER_SORTED[filters.sort], seek, limit)
 }
 
-// Each row with what other tables hold for it: the live shipment, the payment and the units.
+// Each row with what other tables hold for it: the live shipment, the payment, the units and the
+// first line with its photo.
 async function shopOrderItems(
   client: Reader,
   page: readonly ShopOrderRow[]
@@ -1703,19 +1768,13 @@ async function shopOrderItems(
           .whereIn('shop_order_id', ids)
           .where('method', 'cod')
           .select('shop_order_id', 'method', 'status')
-  const units: { shop_order_id: string; units: number }[] =
-    ids.length === 0
-      ? []
-      : await client
-          .from('order_items')
-          .whereIn('shop_order_id', ids)
-          .groupBy('shop_order_id')
-          .select('shop_order_id')
-          .select(db.raw('sum(quantity)::int AS units'))
+  const goods = await shopOrderGoods(client, ids)
 
   return page.map((row) => {
     const payment = payments.find((entry) => entry.shop_order_id === row.id)
     if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
+    const items = goods.get(row.id)
+    if (!items) throw new InvariantViolation(`shop order ${row.number} has no line`)
     return {
       number: row.number,
       orderNumber: row.order_number,
@@ -1723,15 +1782,12 @@ async function shopOrderItems(
       placedAt: row.placed_at,
       acceptanceDueAt: row.acceptance_due_at,
       late: row.late,
-      itemCount: units.find((entry) => entry.shop_order_id === row.id)?.units ?? 0,
+      itemCount: items.itemCount,
+      leadItem: items.leadItem,
       totalMinor: Number(row.total_minor),
       payment: { method: payment.method, status: payment.status },
       shipmentStatus: shipmentStatus.get(row.id) ?? null,
-      recipient: {
-        recipientNameEnc: row.recipient_name_enc,
-        district: row.district,
-        recipientPhoneLast4: row.recipient_phone_last4,
-      },
+      recipient: recipientMaskSource(row),
     }
   })
 }
@@ -1795,16 +1851,16 @@ export async function shopOrderCounts(
  *   recipient's rule, 07 §5.2), the order's verification status, method and time (04a
  *   §11.1, OD-57) and whether it is a guest order the shop confirms by phone (R1-S part
  *   6b-ii).
- * - Its lines: the title, label and SKU snapshots, quantity, rejected quantity,
- *   unit price and line total.
+ * - Its lines: the title, label and SKU snapshots, the photo kept with the line, quantity,
+ *   rejected quantity, unit price and line total.
  * - Its live shipment (the newest that is not `cancelled`; R1 has one, A-28): its
  *   status, courier, tracking number and link, attempt count, and shipped and
  *   delivered times. Its COD payment: method, status and the amount the courier
  *   collects (`amount_minor`, which only an item rejection lowers, 04a §12.1).
  * - The timeline: the `order_events` of this shop order (`shop_order_id`, through
  *   `order_events_shop_order_idx`, 04a §11.4) whose visibility is `shop` or
- *   `customer`, oldest first, each its type and time only; never an order-level row
- *   (`shop_order_id` null), an `internal` one, the `data` or the actor.
+ *   `customer`, oldest first, each its type, its time and the kind of its actor; never an
+ *   order-level row (`shop_order_id` null), an `internal` one, the `data` or who the actor is.
  * - The address snapshot as ciphertext and clear members: the recipient's name,
  *   phone, area and landmark sealed, which only the seller's order transformer
  *   opens, and only inside the window (07 §5.5); the phone's last four digits, the
@@ -1843,6 +1899,7 @@ export type SellerShopOrderItem = {
   shippedQuantity: number | null
   unitPriceMinor: number
   lineTotalMinor: number
+  photo: LinePhoto
 }
 
 /*
@@ -1887,7 +1944,7 @@ export type SellerShopOrder = {
   items: SellerShopOrderItem[]
   shipment: SellerShipment | null
   payment: CustomerOrderPayment
-  events: { type: string; at: Date }[]
+  events: { type: string; at: Date; actorType: OrderEventActorType }[]
   address: SellerShopOrderAddress
 }
 
@@ -1978,6 +2035,8 @@ export async function sellerShopOrderView(
     rejected_quantity: number
     unit_price_minor: string | number
     line_total_minor: string | number
+    variant_id: string
+    image_url_snapshot: string | null
   }[] = await client
     .from('order_items')
     .where('shop_order_id', row.id)
@@ -1991,8 +2050,11 @@ export async function sellerShopOrderView(
       'quantity',
       'rejected_quantity',
       'unit_price_minor',
-      'line_total_minor'
+      'line_total_minor',
+      'variant_id',
+      'image_url_snapshot'
     )
+  const photos = await photosOf(client, items)
   const shipment: {
     id: string
     status: string
@@ -2062,13 +2124,13 @@ export async function sellerShopOrderView(
       .select('method', 'status', 'amount_minor')
       .first()
   if (!payment) throw new InvariantViolation(`shop order ${row.number} has no payment`)
-  const events: { type: string; created_at: Date }[] = await client
+  const events: { type: string; created_at: Date; actor_type: OrderEventActorType }[] = await client
     .from('order_events')
     .where('shop_order_id', row.id)
     .whereIn('visibility', ['shop', 'customer'])
     .orderBy('created_at', 'asc')
     .orderBy('id', 'asc')
-    .select('type', 'created_at')
+    .select('type', 'created_at', 'actor_type')
 
   return {
     number: row.number,
@@ -2089,7 +2151,7 @@ export async function sellerShopOrderView(
     verificationMethod: row.verification_method,
     verifiedAt: row.verified_at,
     phoneConfirmationRequired: row.phone_confirmation_required,
-    items: items.map((item) => ({
+    items: items.map((item, index) => ({
       id: item.id,
       title: item.product_title_snapshot,
       variantLabel: item.variant_label_snapshot,
@@ -2099,6 +2161,7 @@ export async function sellerShopOrderView(
       shippedQuantity: shipped.length === 0 ? null : (shippedOf.get(item.id) ?? 0),
       unitPriceMinor: Number(item.unit_price_minor),
       lineTotalMinor: Number(item.line_total_minor),
+      photo: photos[index],
     })),
     shipment: shipment
       ? {
@@ -2130,7 +2193,11 @@ export async function sellerShopOrderView(
       status: payment.status,
       amountMinor: Number(payment.amount_minor),
     },
-    events: events.map((event) => ({ type: event.type, at: event.created_at })),
+    events: events.map((event) => ({
+      type: event.type,
+      at: event.created_at,
+      actorType: event.actor_type,
+    })),
     address: {
       recipientNameEnc: row.recipient_name_enc,
       recipientPhoneEnc: row.recipient_phone_enc,

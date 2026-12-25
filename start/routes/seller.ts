@@ -3,9 +3,13 @@ import { middleware } from '#start/kernel'
 import { SHOP_ORDER_NUMBER_PATTERN } from '#shared/constants/orders'
 
 const ShopController = () => import('#controllers/seller/shops/shop_controller')
+const StorePreviewController = () => import('#controllers/seller/shops/store_preview_controller')
 const ProductsController = () => import('#controllers/seller/catalog/products_controller')
 const InventoryController = () => import('#controllers/seller/inventory/inventory_controller')
 const OrdersController = () => import('#controllers/seller/orders/orders_controller')
+const DeliveryController = () => import('#controllers/seller/orders/delivery_controller')
+const ReportsController = () => import('#controllers/seller/orders/reports_controller')
+const FinanceController = () => import('#controllers/seller/orders/finance_controller')
 const MessagesController = () => import('#controllers/seller/messaging/messages_controller')
 
 /*
@@ -24,16 +28,19 @@ const MessagesController = () => import('#controllers/seller/messaging/messages_
  * page and every other miss is the controller's, the same page, and chat part
  * C2 the Messages page (`/messages` and `/messages/:conversationId`, a UUID,
  * so any other segment is the router's 404 page and another shop's
- * conversation is the controller's, docs/08 §2.5). Each
- * page's controller checks the permission and the status gate of the
- * operation that serves it (docs/07 §4.5 "Page routes"). Page routes keep
- * dotted names (docs/09 §4.3).
+ * conversation is the controller's, docs/08 §2.5), and store part S4b
+ * `/preview`, the shop's store as customers will see it, and the vendor
+ * workspace's part V4a `/delivery`, the shop's parcels, V6a `/reports` and
+ * V6b `/finance`, the cash on delivery order by order. Each page's controller
+ * checks the permission and the status gate of the operation that serves it
+ * (docs/07 §4.5 "Page routes"). Page routes keep dotted names (docs/09 §4.3).
  */
 router
   .group(() => {
     router.get('/', [ShopController, 'overview']).as('overview')
     router.get('/settings', [ShopController, 'settings']).as('settings')
     router.get('/shipping', [ShopController, 'shipping']).as('shipping')
+    router.get('/preview', [StorePreviewController, 'show']).as('preview')
     router.get('/products', [ProductsController, 'index']).as('products')
     router.get('/products/new', [ProductsController, 'create']).as('products.new')
     router
@@ -50,6 +57,9 @@ router
       .get('/orders/:shopOrderNumber', [OrdersController, 'show'])
       .as('order')
       .where('shopOrderNumber', { match: SHOP_ORDER_NUMBER_PATTERN })
+    router.get('/delivery', [DeliveryController, 'index']).as('delivery')
+    router.get('/reports', [ReportsController, 'index']).as('reports')
+    router.get('/finance', [FinanceController, 'index']).as('finance')
     router.get('/messages', [MessagesController, 'index']).as('messages')
     router
       .get('/messages/:conversationId', [MessagesController, 'index'])

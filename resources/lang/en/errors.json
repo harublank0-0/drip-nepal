@@ -28,5 +28,6 @@
   "field.location_mismatch": "This local level is not in the chosen district and province. Choose them again.",
   "field.ward_out_of_range": "This local level has no ward with that number. Choose another ward.",
   "field.address_limit": "You have the most addresses you can keep. Remove one to add another.",
-  "field.default_required": "Make another address the default instead."
+  "field.default_required": "Make another address the default instead.",
+  "field.use_cancel_booking": "The courier cancels a parcel on this word. To cancel, use \"Cancel booking\"."
 }

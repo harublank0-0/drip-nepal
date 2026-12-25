@@ -10,6 +10,9 @@ import type { CourierCapabilities } from '#modules/logistics/domain/courier_capa
 import type {
   CourierBookingOutcome,
   CourierCancellationOutcome,
+  CourierComment,
+  CourierCommentNews,
+  CourierCommentOutcome,
   CourierError,
   CourierBranch,
   CourierParcelDetail,
@@ -328,6 +331,15 @@ export function fakeCourier() {
     rates: [] as (CourierResult<{ chargeMinor: number }> | Error)[],
     // `requestCancellation` answers, consumed in order; empty: the courier was asked.
     cancel: [] as CourierCancellationOutcome[],
+    // Each parcel's comments, as the courier's list has them; a post adds one, as NCM does.
+    comments: new Map<string, CourierComment[]>(),
+    // Refusals of `listComments`, consumed in order, and the answers of `postComment`: an outcome
+    // is that answer and adds nothing, `'lost'` adds the comment and answers `unknown`.
+    commentsRefused: [] as CourierError[],
+    posts: [] as (CourierCommentOutcome | 'lost')[],
+    news: [] as CourierCommentNews[],
+    // Accounts whose `listNewestComments` is refused with this error.
+    newsErrors: new Map<string, CourierError>(),
     rate: { ok: true, value: { chargeMinor: 15050 } } as
       | CourierResult<{ chargeMinor: number }>
       | Error,
@@ -335,6 +347,7 @@ export function fakeCourier() {
     beforeRate: null as (() => Promise<void>) | null,
   }
   let nextId = 7000
+  let nextCommentId = 90_000
   const record = async (
     method: string,
     account: { id: string; credentials: () => Promise<{ token: string }> },
@@ -363,6 +376,37 @@ export function fakeCourier() {
     async requestCancellation(account, id, since) {
       await record('requestCancellation', account, { externalShipmentId: id, since })
       return script.cancel.shift() ?? { outcome: 'succeeded' }
+    },
+    async listComments(account, id) {
+      await record('listComments', account, id)
+      const refused = script.commentsRefused.shift()
+      if (refused) return { ok: false, error: refused }
+      return { ok: true, value: [...(script.comments.get(id) ?? [])] }
+    },
+    async listNewestComments(account) {
+      await record('listNewestComments', account, null)
+      const refused = script.newsErrors.get(account.id)
+      return refused ? { ok: false, error: refused } : { ok: true, value: script.news }
+    },
+    async postComment(account, id, comment) {
+      await record('postComment', account, { externalShipmentId: id, body: comment.body })
+      const answer = script.posts.shift() ?? { outcome: 'succeeded' as const }
+      if (answer !== 'lost' && answer.outcome !== 'succeeded') return answer
+      script.comments.set(id, [
+        ...(script.comments.get(id) ?? []),
+        {
+          externalId: String(nextCommentId++),
+          byShop: true,
+          body: comment.body,
+          writtenAt: new Date(),
+        },
+      ])
+      return answer === 'lost'
+        ? {
+            outcome: 'unknown',
+            error: { code: 'timeout', httpStatus: null, fields: [], retryable: false },
+          }
+        : answer
     },
     async getParcel(account, id) {
       await record('getParcel', account, id)

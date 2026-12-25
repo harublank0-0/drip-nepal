@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { mediaPublicUrl } from '#config/storefront'
 import { DomainError } from '#exceptions/domain_error'
 import { shopVariant } from '#modules/catalog/queries'
 import { variantStockHistory } from '#modules/inventory/queries'
@@ -55,10 +56,12 @@ export default class InventoryController {
     }
     return ctx.inertia.render('seller/inventory', {
       inventory: await shopStockTable(ctx.shop.id, query),
+      media_base: mediaPublicUrl,
       filters: {
         status: query.status ?? null,
         q: query.q ?? null,
         out_of_stock: query.outOfStock,
+        low_stock: query.lowStock,
         sort: query.sort,
         limit: query.list.limit,
       },

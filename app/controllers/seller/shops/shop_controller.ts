@@ -1,4 +1,5 @@
 import { locationServices } from '#config/logistics'
+import { appUrl, mediaPublicUrl } from '#config/storefront'
 import type { HttpContext } from '@adonisjs/core/http'
 import { DomainError } from '#exceptions/domain_error'
 import {
@@ -21,7 +22,10 @@ import { pickupAddressPlaceJson } from '#transformers/seller/logistics_transform
 import { placeJson } from '#transformers/logistics/location_transformer'
 import { deliveryAreasJson, shopShippingJson } from '#transformers/seller/shipping_transformer'
 import { sellerShopJson } from '#transformers/seller/shop_transformer'
+import { pathWithoutRefused } from '#controllers/support/cursor'
 import { shopLogistics } from '#controllers/support/shop_logistics'
+import { shopToday, shopTodayQuery, type ShopTodayQuery } from '#controllers/support/shop_today'
+import { storefrontPaths } from '#shared/ui/storefront_paths'
 
 /*
  * The seller pages of docs/08 §2.5 built in R1-S parts 1a to 1c: the
@@ -37,7 +41,9 @@ export default class ShopController {
   /*
    * The overview: gated as a `shop.member` route (docs/07 §4.4, as
    * `getSellerShop`). The heading reads the `current_shop` shared prop;
-   * the page's one prop is `checklist`, the "before you can sell" items
+   * what the day brought and what waits are `shopToday`'s props
+   * (app/controllers/support/shop_today.ts; 01 FR-SHOP-017), for the period and
+   * channel of the address; and `checklist` is the "before you can sell" items
    * read from real state, each only when the member meets the requirement
    * of the operation whose query feeds it and the shop passes that
    * operation's gate (docs/08 §2.5, 07 §4.5 "Page routes"):
@@ -64,41 +70,33 @@ export default class ShopController {
   async overview(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
     assertShopGate(ctx.shop, 'member')
-    const checklist: {
-      item:
-        | 'seller_agreement'
-        | 'shipping_rates'
-        | 'pickup_address'
-        | 'product_live'
-        | 'storefront_published'
-      done: boolean
-    }[] = [
-      { item: 'seller_agreement', done: await acceptedCurrentAgreement(ctx.shop.id) },
-      { item: 'shipping_rates', done: await shippingConfigured(ctx.shop.id) },
-    ]
-    if (shopMay(ctx.shop.actor, 'shop.shipping.manage') && shopGateAllows(ctx.shop, 'logistics')) {
-      checklist.push({ item: 'pickup_address', done: await hasDefaultPickupAddress(ctx.shop.id) })
+    const now = new Date()
+    let query: ShopTodayQuery
+    try {
+      query = shopTodayQuery(ctx, now)
+    } catch (error) {
+      const path = pathWithoutRefused(ctx, error)
+      if (path === null) throw error
+      return ctx.response.redirect().toPath(path)
     }
-    if (
-      shopMay(ctx.shop.actor, 'shop.products.view') &&
-      shopGateAllows(ctx.shop, 'products_view')
-    ) {
-      checklist.push({ item: 'product_live', done: await hasPublishedProduct(ctx.shop.id) })
-    }
-    checklist.push({ item: 'storefront_published', done: await storefrontPublished(ctx.shop.id) })
-    return ctx.inertia.render('seller/overview', { checklist })
+    return ctx.inertia.render('seller/overview', {
+      checklist: () => checklistOf(ctx),
+      ...shopToday(ctx, query, now),
+    })
   }
 
   /*
    * The settings (docs/08 §2.5 `/settings`): gated as `getSellerShop`, the
    * operation that serves its main data, a `shop.member` route (07 §4.5
-   * "Page routes"). Its one prop, `shop`, is `getSellerShop`'s answer for
+   * "Page routes"). Its prop `shop` is `getSellerShop`'s answer for
    * this member through the same transformer, so the business details and
    * the grievance contact, its phone decrypted, reach the owner only
    * (AC-FR-SHOP-013-4, T-SEC-034) and are null for anyone else; `version`
    * is what the form sends as `If-Match`. Whether the form can be saved is
    * the `current_shop` permissions and the shared profile gate
    * (`profileEditable`), which the page reads; `updateShopProfile` decides.
+   * `store_url` is the store's public address, whole, for the owner to copy,
+   * and `media_base` where its logo and cover are served (store part S4b).
    */
   async settings(ctx: HttpContext) {
     ctx.response.header('Cache-Control', 'private, no-store')
@@ -106,7 +104,11 @@ export default class ShopController {
     const row = await sellerShop(ctx.shop.id)
     // `seller_context` has just found the shop; shops are never deleted while members remain.
     if (!row) throw new DomainError('NOT_FOUND')
-    return ctx.inertia.render('seller/settings', { shop: sellerShopJson(row, ctx.shop.actor) })
+    return ctx.inertia.render('seller/settings', {
+      shop: sellerShopJson(row, ctx.shop.actor),
+      store_url: `${appUrl}${storefrontPaths(row.slug).home}`,
+      media_base: mediaPublicUrl,
+    })
   }
 
   /*
@@ -160,4 +162,28 @@ export default class ShopController {
     }
     return ctx.inertia.render('seller/shipping', props)
   }
+}
+
+// The list "before you can sell" of the first page (its rules are above `overview`).
+async function checklistOf(ctx: HttpContext) {
+  const checklist: {
+    item:
+      | 'seller_agreement'
+      | 'shipping_rates'
+      | 'pickup_address'
+      | 'product_live'
+      | 'storefront_published'
+    done: boolean
+  }[] = [
+    { item: 'seller_agreement', done: await acceptedCurrentAgreement(ctx.shop.id) },
+    { item: 'shipping_rates', done: await shippingConfigured(ctx.shop.id) },
+  ]
+  if (shopMay(ctx.shop.actor, 'shop.shipping.manage') && shopGateAllows(ctx.shop, 'logistics')) {
+    checklist.push({ item: 'pickup_address', done: await hasDefaultPickupAddress(ctx.shop.id) })
+  }
+  if (shopMay(ctx.shop.actor, 'shop.products.view') && shopGateAllows(ctx.shop, 'products_view')) {
+    checklist.push({ item: 'product_live', done: await hasPublishedProduct(ctx.shop.id) })
+  }
+  checklist.push({ item: 'storefront_published', done: await storefrontPublished(ctx.shop.id) })
+  return checklist
 }

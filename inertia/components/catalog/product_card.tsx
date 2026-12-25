@@ -69,6 +69,7 @@ export function ProductCard({
   sizes = LISTING_CARD_SIZES,
   onStorePage = false,
   brandLine = false,
+  linked = true,
 }: {
   card: ListingCard
   eager?: boolean
@@ -80,15 +81,14 @@ export function ProductCard({
   onStorePage?: boolean
   // There, whether a card beside this one names a brand: the line stays, empty, so the titles align.
   brandLine?: boolean
+  // Not in the preview of a store: a draft's products have no page to open yet.
+  linked?: boolean
 }) {
   const { paths } = useStorefront()
   const maker = card.brand?.name ?? (onStorePage ? null : card.shop.name)
   const Title = onStorePage ? 'h3' : 'h2'
-  return (
-    <Link
-      href={paths.product(card.href)}
-      className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-    >
+  const content = (
+    <>
       <div className="relative">
         <MediaPlate
           image={card.image}
@@ -122,6 +122,15 @@ export function ProductCard({
           <p className="text-muted-foreground text-xs">{t('storefront.price.sold_out')}</p>
         )}
       </div>
+    </>
+  )
+  if (!linked) return <div>{content}</div>
+  return (
+    <Link
+      href={paths.product(card.href)}
+      className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+    >
+      {content}
     </Link>
   )
 }

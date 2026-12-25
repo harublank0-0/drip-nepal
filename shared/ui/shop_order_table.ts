@@ -1,4 +1,6 @@
-import { DEFAULT_PAGE_SIZE, type TableQuery } from './table_state.js'
+import type { ParcelStep } from '../orders/parcel_step.js'
+import type { SalesChannelKey } from './sales_period.js'
+import { DEFAULT_PAGE_SIZE, searchTermOf, type TableQuery } from './table_state.js'
 
 /*
  * The state of the seller's orders table (docs/08 §2.5 `/orders`, §7.2; 06 §6.3 `listShopOrders`)
@@ -10,6 +12,10 @@ export type ShopOrderTableState = {
   from: string | null
   to: string | null
   late: boolean | null
+  parcel: ParcelStep | null
+  cod_missing: boolean
+  sold: boolean
+  channel: SalesChannelKey | null
   q: string | null
   sort: string
   limit: number
@@ -58,11 +64,22 @@ export const withoutOrderFilters = (state: ShopOrderTableState): ShopOrderTableS
   from: null,
   to: null,
   late: null,
+  parcel: null,
+  cod_missing: false,
+  sold: false,
+  channel: null,
   q: null,
 })
 
 export const hasOrderFilters = (state: ShopOrderTableState) =>
-  state.from !== null || state.to !== null || state.late !== null || state.q !== null
+  state.from !== null ||
+  state.to !== null ||
+  state.late !== null ||
+  state.parcel !== null ||
+  state.cod_missing ||
+  state.sold ||
+  state.channel !== null ||
+  state.q !== null
 
 // The operation's parameters, without what is the default.
 export function shopOrderTableQuery(state: ShopOrderTableState): TableQuery {
@@ -70,9 +87,41 @@ export function shopOrderTableQuery(state: ShopOrderTableState): TableQuery {
   if (state.status !== null) query.status = state.status
   if (state.q !== null) query.q = state.q
   if (state.late !== null) query.late = String(state.late)
+  if (state.parcel !== null) query.parcel = state.parcel
+  if (state.cod_missing) query.cod_missing = 'true'
+  if (state.sold) query.sold = 'true'
+  if (state.channel !== null) query.channel = state.channel
   if (state.from !== null) query.from = state.from
   if (state.to !== null) query.to = state.to
   if (state.sort !== defaultOrderSort(state.status)) query.sort = state.sort
   if (state.limit !== DEFAULT_PAGE_SIZE) query.limit = String(state.limit)
   return query
+}
+
+/*
+ * What the search of the orders sends for what was typed (08 §7.2; 07 §5.2 rule 1). A customer's
+ * whole mobile number becomes its last four digits, which find the order as well and which every
+ * row shows anyway, so no address, log or browser history holds the number: however it is written,
+ * with brackets, dots, other words or Devanagari digits. Digits that could still become one, or
+ * that are one with a digit too many, are held back until Enter: they may be a tracking number
+ * too, whose first digits find its parcel as well as all of them.
+ */
+const A_MOBILE = /(?<!\d)(?:9 ?7 ?7|0)? ?(9 ?[678](?: ?\d){8})(?!\d)/
+const LIKE_A_MOBILE = /(?<!\d)(?:9 ?7 ?7|0)? ?9 ?[678](?: ?\d){3,}$/
+
+// The letters and digits, the digits in ASCII, with one space for whatever stands between them.
+const lettersAndDigits = (term: string) =>
+  term
+    .normalize('NFKC')
+    .replaceAll(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+    .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()
+
+export function orderSearchTerm(typed: string, entered: boolean): string | null | undefined {
+  const term = searchTermOf(typed)
+  if (typeof term !== 'string') return term
+  const plain = lettersAndDigits(term)
+  const mobile = A_MOBILE.exec(plain)
+  if (mobile) return mobile[1].replaceAll(' ', '').slice(-4)
+  return !entered && LIKE_A_MOBILE.test(plain) ? undefined : term
 }

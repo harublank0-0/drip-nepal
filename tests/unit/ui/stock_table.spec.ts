@@ -4,7 +4,9 @@ import { test } from '@japa/runner'
 import { onProductTab } from '#shared/ui/shop_product_table'
 import {
   clearedStockFilters,
+  isRunningLow,
   isSoldOut,
+  onStockLevel,
   shopStockTableQuery,
   type ShopStockTableState,
 } from '#shared/ui/shop_stock_table'
@@ -30,6 +32,7 @@ const ALL: ShopStockTableState = {
   status: null,
   q: null,
   out_of_stock: false,
+  low_stock: false,
   sort: 'updated_desc',
   limit: 25,
 }
@@ -37,6 +40,7 @@ const SOLD_OUT: ShopStockTableState = {
   status: 'draft',
   q: 'linen',
   out_of_stock: true,
+  low_stock: false,
   sort: 'title_asc',
   limit: 50,
 }
@@ -48,6 +52,7 @@ test.group('T-UI-097 the address of the stock table', () => {
   }) => {
     assert.equal(address(ALL), '/inventory')
     assert.equal(address({ ...ALL, out_of_stock: true }), '/inventory?out_of_stock=true')
+    assert.equal(address({ ...ALL, low_stock: true }), '/inventory?low_stock=true')
     assert.equal(
       address(SOLD_OUT),
       '/inventory?status=draft&q=linen&sort=title_asc&limit=50&out_of_stock=true'
@@ -59,6 +64,17 @@ test.group('T-UI-097 the address of the stock table', () => {
   }) => {
     assert.deepEqual(onProductTab(SOLD_OUT, 'published'), { ...SOLD_OUT, status: 'published' })
     assert.deepEqual(clearedStockFilters(SOLD_OUT), { ...SOLD_OUT, q: null, out_of_stock: false })
+    const low = { ...ALL, low_stock: true }
+    assert.deepEqual(clearedStockFilters(low), ALL)
+  })
+
+  test('T-UI-097 "Running low" and "Out of stock" are one choice, for a sold-out size is a low one', ({
+    assert,
+  }) => {
+    const low = onStockLevel(SOLD_OUT, 'low_stock')
+    assert.deepEqual(low, { ...SOLD_OUT, out_of_stock: false, low_stock: true })
+    assert.deepEqual(onStockLevel(low, 'out_of_stock'), SOLD_OUT)
+    assert.deepEqual(onStockLevel(low, null), { ...SOLD_OUT, out_of_stock: false })
   })
 })
 
@@ -76,6 +92,24 @@ test.group('T-UI-097 which variants are marked as sold out', () => {
     })
 })
 
+test.group('T-UI-097 which variants are marked as running low', () => {
+  test('T-UI-097 {status} with {available} to sell, low at {threshold}: {marked}')
+    .with([
+      // Sold out has its own words.
+      { status: 'active' as const, available: 0, threshold: 2, marked: false },
+      { status: 'active' as const, available: 1, threshold: 2, marked: true },
+      { status: 'active' as const, available: 2, threshold: 2, marked: true },
+      { status: 'active' as const, available: 3, threshold: 2, marked: false },
+      // The shop's own number decides, and with 0 nothing is low before it sells out.
+      { status: 'active' as const, available: 3, threshold: 10, marked: true },
+      { status: 'active' as const, available: 1, threshold: 0, marked: false },
+      { status: 'archived' as const, available: 1, threshold: 2, marked: false },
+    ])
+    .run(({ assert }, { marked, threshold, ...variant }) => {
+      assert.equal(isRunningLow(variant, threshold), marked)
+    })
+})
+
 test.group('T-UI-097 the stock table, from its source', () => {
   test('T-UI-097 a group has a row header of its own over all its rows', ({ assert }) => {
     const table = read('components/seller/data_table/data_table.tsx')
@@ -87,7 +121,32 @@ test.group('T-UI-097 the stock table, from its source', () => {
     assert.include(columns, 'route="seller.inventory.history"')
   })
 
-  test('T-UI-097 a sold-out variant says so in words, not by colour alone', ({ assert }) => {
+  test('T-UI-097 the links of the stock rows, and of a size’s product, have a full touch area on a phone, and 28 px elsewhere', ({
+    assert,
+  }) => {
+    // Text of 16 to 20 px, so the press reaches past it without moving the rows apart.
+    const links = [
+      ...read('components/seller/inventory_table.tsx').matchAll(
+        /<Link [\s\S]*?className="([^"]+)"/g
+      ),
+      ...read('pages/seller/stock_history.tsx').matchAll(
+        /<Link route="seller\.products\.edit"[\s\S]*?className="([^"]+)"/g
+      ),
+    ].map(([, classes]) => classes)
+    assert.lengthOf(links, 3)
+    for (const classes of links) {
+      assert.match(
+        classes,
+        /\brelative after:absolute after:inset-x-0 after:-inset-y-3\.5 md:after:-inset-y-1$/
+      )
+    }
+  })
+
+  test('T-UI-097 a sold-out or low variant says so in words, not by colour alone', ({ assert }) => {
+    assert.match(
+      read('components/seller/inventory_table.tsx'),
+      /isRunningLow\(variant, threshold\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.running_low'\)\}/
+    )
     assert.match(
       read('components/seller/inventory_table.tsx'),
       /isSoldOut\(variant\) && \( ?<span[^>]*> ?\{t\('seller\.stock\.out_of_stock'\)\}/
@@ -97,8 +156,23 @@ test.group('T-UI-097 the stock table, from its source', () => {
   test('T-UI-097 a phone has the SKU and the numbers under the name', ({ assert }) => {
     assert.match(
       read('components/seller/inventory_table.tsx'),
-      /@2xl\/table:hidden"> <span[^>]*>\{variant\.sku\}<\/span> \{t\('seller\.stock\.held', \{ on_hand: variant\.on_hand, reserved: variant\.reserved \}\)\}/
+      /@2xl\/table:hidden"> <span[^>]*>\{variant\.sku\}<\/span> <span[^>]*> <PriceText variant=\{variant\} \/> <\/span> <span[^>]*> \{t\('seller\.stock\.held', \{ on_hand: variant\.on_hand, reserved: variant\.reserved \}\)\}/
     )
+  })
+
+  test('T-UI-097 the page says what counts as low, and only who may change stock can change that', ({
+    assert,
+  }) => {
+    const page = read('pages/seller/inventory.tsx')
+    assert.match(page, /<LowStockSetting [\s\S]*?threshold=\{threshold\} mayChange=\{mayChange\}/)
+    // The marks and the empty list speak of the same number.
+    assert.include(page, 'stockColumns({ shopSlug, threshold, withMenu: mayChange })')
+    assert.include(page, "t('seller.stock.none_low_body', { count: threshold })")
+    const setting = read('components/seller/low_stock_setting.tsx')
+    assert.include(setting, "t('seller.stock.low.rule', { count: threshold })")
+    assert.match(setting, /\{mayChange && \( <Button/)
+    // The list is read again, since the filter, its counts and the marks follow the number.
+    assert.match(setting, /toast\.success\([\s\S]*?\) onChanged\(\) onOpenChange\(false\)/)
   })
 
   test('T-UI-097 a role that may not change stock gets no column of menus', ({ assert }) => {

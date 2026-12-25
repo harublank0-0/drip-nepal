@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Head, router } from '@inertiajs/react'
-import { Link } from '@adonisjs/inertia/react'
 import { toast } from 'sonner'
 import {
   productEditable,
@@ -13,7 +12,9 @@ import { productMoves, type ProductMove } from '@shared/ui/product_status'
 import { catalogEditable } from '@shared/ui/shop_access'
 import type { Problem } from '@shared/api/problem'
 import type { InertiaProps } from '~/types'
+import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
+import { BackToList } from '~/components/seller/data_table/back_to_list'
 import { can } from '~/lib/permissions'
 import { useApiMutation } from '~/hooks/use_api_mutation'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
@@ -256,13 +257,9 @@ export default function SellerProductEdit({
       <Head title={t('seller.product.page_title', { title: newest.title, name: current.name })} />
       <div className="max-w-3xl space-y-8">
         <div className="space-y-4">
-          <Link
-            route="seller.products"
-            routeParams={{ shopSlug: current.slug }}
-            className="text-link underline text-sm underline-offset-4"
-          >
+          <BackToList path={urlFor('seller.products', { shopSlug: current.slug })}>
             {t('seller.product.back')}
-          </Link>
+          </BackToList>
           <header className="space-y-2">
             <h1
               ref={headingRef}

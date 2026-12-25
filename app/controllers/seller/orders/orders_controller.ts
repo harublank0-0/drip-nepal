@@ -11,6 +11,7 @@ import {
 import { settingsJson } from '#transformers/courier_transformer'
 import { shopOrderSellerJson } from '#transformers/seller/shop_order_seller_transformer'
 import { pathWithoutRefused } from '#controllers/support/cursor'
+import { newestShopOrderComments } from '#controllers/support/shop_order_comments'
 import {
   shopOrderListQuery,
   shopOrderTable,
@@ -31,12 +32,15 @@ import {
  *
  * - `index`, `/orders` (`seller/orders`): one cursor page of `listShopOrders`
  *   (`orders`: `items` and `meta`) and the filters the server read from the URL
- *   (`filters`: `status`, `from`, `to`, `late`, `q` and the `sort` in force), with the
+ *   (`filters`: `status`, `from`, `to`, `late`, `parcel`, `cod_missing`,
+ *   `sold`, `channel`, `q` and the `sort` in
+ *   force), with the
  *   operation's own parameters (08 §7.2 "URL is the state"), so a cursor of one
  *   works on the other. A parameter the list refuses is dropped by a redirect to
  *   the page without it.
  * - `show`, `/orders/{shopOrderNumber}` (`seller/order`): `getShopOrder`'s answer as
- *   the `order` prop, the recipient unmasked only as 07 §5.2 allows; and, for a member
+ *   the `order` prop, the recipient unmasked only as 07 §5.2 allows, and the newest
+ *   comments on it, as `listShopOrderComments` answers them, as `comments`; and, for a member
  *   with `shop.orders.process` while the `orders_process` gate is open, the
  *   `courier_settings` prop (the mode and whether booking is on, what
  *   `getCourierBookingOptions` answers as `settings`), from which the page offers a
@@ -67,6 +71,10 @@ export default class OrdersController {
         from: query.from ?? null,
         to: query.to ?? null,
         late: query.late ?? null,
+        parcel: query.parcel ?? null,
+        cod_missing: query.codMissing,
+        sold: query.sold,
+        channel: query.channel ?? null,
         q: query.q ?? null,
         sort: query.sort,
         limit: query.list.limit,
@@ -87,6 +95,8 @@ export default class OrdersController {
       new Date(),
       { logger: ctx.logger }
     )
+    // Read alone when the page asks for new comments by itself.
+    const comments = () => newestShopOrderComments(ctx, shopOrder.number)
     // The courier settings, what `getCourierBookingOptions` answers as `settings`, only for a
     // member who may book (R1-S part 6c-ii): the page offers the booking from them.
     if (
@@ -97,9 +107,10 @@ export default class OrdersController {
       const { fulfillment_mode: mode, is_enabled: enabled } = settingsJson(settings)
       return ctx.inertia.render('seller/order', {
         order,
+        comments,
         courier_settings: { fulfillment_mode: mode, is_enabled: enabled },
       })
     }
-    return ctx.inertia.render('seller/order', { order })
+    return ctx.inertia.render('seller/order', { order, comments })
   }
 }

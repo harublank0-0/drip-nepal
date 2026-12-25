@@ -1262,6 +1262,8 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
       'inertia/hooks/use_shop_inbox.ts',
       'inertia/layouts/seller_layout.tsx',
       'inertia/components/seller/seller_sidebar.tsx',
+      'inertia/components/seller/seller_bar.tsx',
+      'inertia/components/seller/seller_nav.ts',
     ]) {
       assert.notInclude(code(await read(path)), 'chat/shops', path)
     }
@@ -1344,7 +1346,7 @@ test.group('T-SHOP-017 the sources of the seller Messages page', () => {
     assert.notInclude(row, 'aria-label')
     assert.include(row, `<span className="sr-only">{t('chat.inbox.unread')}</span>`)
     assert.include(row, 'rowTag(row)')
-    assert.match(row, /<span\s+aria-hidden="true"\s+className="bg-primary/)
+    assert.match(row, /<span\s+aria-hidden="true"\s+className="bg-brand/)
     const page = code(await read('inertia/pages/seller/messages.tsx'))
     assert.include(page, 'openRow={openRow}')
     // The page's own row, unread from the answer to "Mark as unread" until the props bring another.

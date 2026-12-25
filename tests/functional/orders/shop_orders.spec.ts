@@ -17,7 +17,7 @@ import {
 } from '#tests/support/checkout'
 import { send, signIn } from '#tests/support/courier_http'
 import { useJobBoss } from '#tests/support/jobs'
-import { insertShop, insertUser } from '#tests/support/schema_rows'
+import { insertOrderLine, insertShop, insertUser } from '#tests/support/schema_rows'
 import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
 
 /*
@@ -231,6 +231,8 @@ test.group('T-ORD-016 listShopOrders', (group) => {
       acceptance_due_at: new Date(row.acceptance_due_at).toISOString(),
       late: false,
       item_count: 2,
+      // The first line, by the names it was bought under.
+      lead_item: { title: 'Kurta suruwal', variant_label: '', photo: null },
       total: npr(110000),
       payment: { method: 'cod', status: 'awaiting_collection' },
       shipment_status: null,
@@ -665,6 +667,8 @@ test.group('T-ORD-016 getShopOrder', (group) => {
           shipped_quantity: null,
           unit_price: npr(Number(line.unit_price_minor)),
           line_total: npr(Number(line.line_total_minor)),
+          // The cart's products have no photo.
+          photo: null,
         })),
         shipping_fee: npr(Number(shopOrder.shipping_fee_minor)),
         total: npr(PLACED_TOTAL),
@@ -674,6 +678,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
         timeline: timeline.map((event) => ({
           type: event.type,
           at: new Date(event.created_at).toISOString(),
+          by: 'customer',
         })),
         verification: {
           status: 'pending',
@@ -816,6 +821,36 @@ test.group('T-ORD-016 getShopOrder', (group) => {
     assert.equal(response.body.code, 'INVALID_QUERY_PARAMETER')
   })
 
+  test('T-ORD-016 each line shows the photo kept with it when it was bought', async ({
+    assert,
+  }) => {
+    const { shop, owner } = await sellerShop()
+    const customer = await insertUser()
+    const photo = (name: string) => `https://media.example/${name}.jpg`
+    const order = await insertAccountOrder(customer, [shop.shopId], {
+      placedAt: hoursAgo(5),
+      imageUrl: photo('first'),
+    })
+    const [{ id, number }] = order.shopOrders
+    const ref = { id, number, orderId: order.id, shopId: shop.shopId, customerUserId: customer }
+    await insertOrderLine(ref, { sku_snapshot: 'KS-002' })
+    await insertOrderLine(ref, { sku_snapshot: 'KS-003', image_url_snapshot: photo('third') })
+
+    const response = await send(owner, 'GET', orderPath(shop.slug, number))
+    assert.equal(response.status, 200, response.text)
+    assert.deepEqual(
+      response.body.data.items.map((item: { sku: string; photo: unknown }) => [
+        item.sku,
+        item.photo,
+      ]),
+      [
+        ['KS-001', { src: photo('first'), srcset: '' }],
+        ['KS-002', null],
+        ['KS-003', { src: photo('third'), srcset: '' }],
+      ]
+    )
+  })
+
   test("T-ORD-016 the live shipment, the shop order's own lines, and its timeline: its own shop and customer events, never the order's own, internal ones or another shop order's", async ({
     assert,
   }) => {
@@ -832,14 +867,15 @@ test.group('T-ORD-016 getShopOrder', (group) => {
       shopOrderId: string | null,
       type: string,
       visibility: 'customer' | 'shop' | 'internal',
-      at: Date
+      at: Date,
+      actorType = 'system'
     ) => ({
       order_id: order.id,
       shop_order_id: shopOrderId,
       type,
       visibility,
       data: JSON.stringify({}),
-      actor_type: 'system',
+      actor_type: actorType,
       actor_user_id: null,
       created_at: at,
     })
@@ -853,7 +889,7 @@ test.group('T-ORD-016 getShopOrder', (group) => {
         event(ours.id, 'shop_order.accepted', 'customer', hoursAgo(4)),
         event(null, 'order.note', 'internal', hoursAgo(3)),
         event(theirs.id, 'shop_order.rejected', 'customer', hoursAgo(3)),
-        event(ours.id, 'shipment.shipped', 'customer', hoursAgo(2)),
+        event(ours.id, 'shipment.shipped', 'customer', hoursAgo(2), 'provider'),
       ])
 
     const response = await send(owner, 'GET', orderPath(shop.slug, ours.number))
@@ -876,6 +912,11 @@ test.group('T-ORD-016 getShopOrder', (group) => {
     })
     const types = data.timeline.map((entry: { type: string }) => entry.type)
     assert.deepEqual(types, ['shop_order.placed', 'shop_order.accepted', 'shipment.shipped'])
+    // Who recorded each, never which person.
+    assert.deepEqual(
+      data.timeline.map((entry: { by: string }) => entry.by),
+      ['dripnepal', 'dripnepal', 'courier']
+    )
     // The order-level `order.placed` (`shop_order_id` null) is not the shop order's (04a §11.4).
     assert.notInclude(types, 'order.placed')
     // Its own line only, and its own total, not the order's.

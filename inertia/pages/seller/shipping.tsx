@@ -1,7 +1,7 @@
 import type { LocationServices } from '@shared/location/services'
 import { useEffect, useRef, useState } from 'react'
 import { Head } from '@inertiajs/react'
-import { formatNPR } from '@shared/format/money'
+import { formatWorkspaceNPR } from '@shared/format/money'
 import { profileEditable } from '@shared/ui/shop_access'
 import {
   coversEveryDistrict,
@@ -201,7 +201,7 @@ export default function SellerShipping({
 // Between district names in the read-only list (English, the UI's language, docs/08 §11.8).
 const LIST_SEPARATOR = ', '
 
-// The saved coverage and rates, for a member who may not change them; fees through `formatNPR`.
+// The saved coverage and rates, for a member who may not change them; fees through `formatWorkspaceNPR`.
 function ShippingSummary({ shipping, areas }: { shipping: ShopShipping; areas: DeliveryAreas }) {
   const covered = new Set(shipping.coverage)
   const all = coversEveryDistrict(shipping, areas)
@@ -226,7 +226,7 @@ function ShippingSummary({ shipping, areas }: { shipping: ShopShipping; areas: D
           <p className="text-muted-foreground">{t('seller.shipping.no_coverage')}</p>
         )}
         {!all && provinces.length > 0 && (
-          <dl className="divide-y rounded-lg border">
+          <dl className="bg-card divide-y rounded-lg border">
             {provinces.map((province) => (
               <div key={province.name} className="grid gap-1 px-4 py-3 sm:grid-cols-3 sm:gap-4">
                 <dt className="text-sm font-medium">{province.name}</dt>
@@ -240,7 +240,7 @@ function ShippingSummary({ shipping, areas }: { shipping: ShopShipping; areas: D
       </div>
       <div className="space-y-2">
         <h3 className="font-heading text-lg font-semibold">{t('seller.shipping.rates_legend')}</h3>
-        <dl className="divide-y rounded-lg border">
+        <dl className="bg-card divide-y rounded-lg border">
           {areas.zones.map((zone) => {
             const rate = shipping.rates.find((saved) => saved.zone_code === zone.code)
             return (
@@ -249,7 +249,7 @@ function ShippingSummary({ shipping, areas }: { shipping: ShopShipping; areas: D
                 <dd className="sm:col-span-2">
                   {rate
                     ? t('seller.shipping.rate_summary', {
-                        fee: formatNPR(rate.fee.amount_minor),
+                        fee: formatWorkspaceNPR(rate.fee.amount_minor),
                         min: rate.est_min_days,
                         max: rate.est_max_days,
                       })

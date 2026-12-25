@@ -32,7 +32,7 @@ import { addMember, createOwnerShop, setShopStatus } from '#tests/support/shops'
  * - T-SEC-001: another shop's number, an unknown one, one the shop never saw and a
  *   number of the wrong shape are the 404 page with no `order` in its props.
  * - T-SEC-030 and T-SEC-031: a `catalog_editor` gets 403; the "orders view" gate.
- * - T-ORD-016, the sidebar links "Orders" after Stock, in 08 §2.5's order, for
+ * - T-ORD-016, the navigation links "Orders" after Today, in 08 §2.5's order, for
  *   `shop.orders.view` while the gate opens, to the new-orders tab (the layout
  *   renders in the browser, so its source and catalog are read); the Messages entry
  *   of chat part C2 sits after it (seller_messages_page.spec.ts owns its rules).
@@ -112,6 +112,10 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: null,
+      parcel: null,
+      cod_missing: false,
+      sold: false,
+      channel: null,
       q: null,
       sort: 'created_desc',
       limit: 25,
@@ -145,10 +149,24 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       from: null,
       to: null,
       late: false,
+      parcel: null,
+      cod_missing: false,
+      sold: false,
+      channel: null,
       q: null,
       sort: 'due_asc',
       limit: 2,
     })
+    // The page shows a filter in use by these, so they must come back as they were asked.
+    const work = await visit(
+      owner,
+      `${listPage(shop.slug)}?parcel=to_pack&cod_missing=true&sold=true&channel=storefront`
+    )
+    const asked = work.page.props.filters as Record<string, unknown>
+    assert.equal(asked.parcel, 'to_pack')
+    assert.isTrue(asked.cod_missing)
+    assert.isTrue(asked.sold)
+    assert.equal(asked.channel, 'storefront')
 
     // The API's cursor opens the page's next page, and the other way round.
     const cursor = encodeURIComponent(String(api.body.meta.next_cursor))
@@ -184,6 +202,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       },
       { label: 'a year before 2000', query: '?from=0050-01-01&late=true', expected: '?late=true' },
       { label: 'a foreign cursor', query: '?late=true&cursor=bm9wZQ', expected: '?late=true' },
+      { label: 'an unknown step', query: '?parcel=lost&late=true', expected: '?late=true' },
     ])
     .run(async ({ assert }, { query, expected }) => {
       const shop = await createOwnerShop()
@@ -212,6 +231,7 @@ test.group('T-ORD-016 the seller order pages', (group) => {
     assert.sameMembers(Object.keys(view.page!.props), [
       ...SHARED_PROPS,
       'order',
+      'comments',
       'courier_settings',
     ])
     assert.deepEqual(view.page?.props.order, api.body.data)
@@ -225,6 +245,61 @@ test.group('T-ORD-016 the seller order pages', (group) => {
     assert.equal(visited.status, 200)
     assert.equal(visited.page.component, 'seller/order')
     assert.deepEqual(visited.page.props.order, api.body.data)
+  })
+
+  test("T-ORD-121 the order's page opens with its ten newest comments, as listShopOrderComments answers them, and their cursor goes on there [T-SEC-036]", async ({
+    assert,
+  }) => {
+    const shop = await createOwnerShop()
+    const owner = await member(shop.ownerId)
+    const own = await orderOf(shop.shopId, hoursAgo(1))
+    const path = orderPage(shop.slug, own.shopOrder.number)
+    const comments = `${orderApi(shop.slug, own.shopOrder.number)}/comments`
+    const empty = await visit(owner, path)
+    assert.deepEqual(empty.page.props.comments, {
+      items: [],
+      meta: { limit: 10, next_cursor: null, words_hidden: false, shared_with: null },
+    })
+    await db.table('shop_order_comments').multiInsert(
+      Array.from({ length: 12 }, (_, index) => ({
+        shop_id: shop.shopId,
+        shop_order_id: own.shopOrder.id,
+        audience: 'team',
+        author_type: 'shop',
+        author_user_id: shop.ownerId,
+        body: `note ${index + 1}`,
+        written_at: hoursAgo(1 - index / 100),
+      }))
+    )
+    // The page's own address says nothing about them.
+    const view = await visit(owner, `${path}?limit=2&audience=courier`)
+    assert.equal(view.status, 200)
+    const api = await send(owner.browser, 'GET', `${comments}?limit=10`)
+    assert.equal(api.status, 200, api.text)
+    assert.lengthOf(api.body.data, 10)
+    const shown = view.page.props.comments as {
+      items: { body: string }[]
+      meta: { next_cursor: string }
+    }
+    assert.deepEqual(shown, { items: api.body.data, meta: api.body.meta })
+    assert.equal(shown.items[0].body, 'note 12')
+    const rest = await send(
+      owner.browser,
+      'GET',
+      `${comments}?limit=50&cursor=${encodeURIComponent(shown.meta.next_cursor)}`
+    )
+    assert.equal(rest.status, 200, rest.text)
+    assert.deepEqual(
+      rest.body.data.map((item: { body: string }) => item.body),
+      ['note 2', 'note 1']
+    )
+    // A viewer gets the rows without a word of them.
+    const viewer = await member(await addMember(shop.shopId, 'viewer'))
+    const theirs = await visit(viewer, path)
+    const hidden = theirs.page.props.comments as { items: { body: null }[]; meta: object }
+    assert.lengthOf(hidden.items, 10)
+    assert.isTrue(hidden.items.every((item) => item.body === null))
+    assert.include(hidden.meta, { words_hidden: true })
   })
 
   test("T-SEC-033 the viewer's order page carries the masked recipient only, as getShopOrder answers the viewer", async ({
@@ -352,19 +427,19 @@ test.group('T-ORD-016 the seller order pages', (group) => {
       assert.equal(location.searchParams.get('return_to'), path)
     })
 
-  test('T-ORD-016 the seller sidebar links "Orders" after Stock, for shop.orders.view while the orders view gate opens, to the new-orders tab', async ({
+  test('T-ORD-016 the seller navigation links "Orders" after Today, for shop.orders.view while the orders view gate opens, to the new-orders tab', async ({
     assert,
   }) => {
-    const source = await readFile(
-      app.makePath('inertia/components/seller/seller_sidebar.tsx'),
-      'utf8'
-    )
+    const source = await readFile(app.makePath('inertia/components/seller/seller_nav.ts'), 'utf8')
     const routes = [...source.matchAll(/route: '(seller\.[a-z_]+)'/g)].map((match) => match[1])
     assert.deepEqual(routes, [
       'seller.overview',
+      'seller.orders',
+      'seller.delivery',
       'seller.products',
       'seller.inventory',
-      'seller.orders',
+      'seller.reports',
+      'seller.finance',
       'seller.messages',
       'seller.shipping',
       'seller.settings',

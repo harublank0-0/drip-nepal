@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { readableName } from '#validators/support/shop_name'
+import { readableName } from '#shared/format/shop_name'
 
 /*
  * T-SHOP-028, the characters of a shop's name (01 AC-FR-SHOP-001-3; store part S4a): what a reader

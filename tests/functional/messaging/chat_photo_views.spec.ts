@@ -1434,10 +1434,13 @@ test.group('T-API-014 the one exception', (group) => {
       'app/controllers/seller/catalog/products_controller.ts',
       'app/controllers/seller/inventory/inventory_controller.ts',
       'app/controllers/seller/messaging/messages_controller.ts',
+      'app/controllers/seller/orders/delivery_controller.ts',
+      'app/controllers/seller/orders/finance_controller.ts',
       'app/controllers/seller/orders/orders_controller.ts',
+      'app/controllers/seller/orders/reports_controller.ts',
       'app/controllers/seller/shops/shop_controller.ts',
+      'app/controllers/seller/shops/store_preview_controller.ts',
       'app/controllers/storefront/cart/cart_controller.ts',
-      'app/controllers/storefront/catalog/listing_controller.ts',
       'app/controllers/storefront/catalog/product_controller.ts',
       'app/controllers/storefront/checkout/checkout_complete_controller.ts',
       'app/controllers/storefront/checkout/checkout_page_controller.ts',
@@ -1445,6 +1448,7 @@ test.group('T-API-014 the one exception', (group) => {
       'app/controllers/storefront/messaging/messages_controller.ts',
       'app/controllers/storefront/orders/track_controller.ts',
       'app/controllers/storefront/platform/seo_controller.ts',
+      'app/controllers/support/listing_page.ts',
       'app/middleware/store_context_middleware.ts',
     ]
     // The object storage's own cache policy for the public objects it writes: no answer of ours.

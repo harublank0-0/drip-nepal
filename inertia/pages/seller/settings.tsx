@@ -1,17 +1,26 @@
+import { useState } from 'react'
 import { Head } from '@inertiajs/react'
-import { profileEditable } from '@shared/ui/shop_access'
+import { profileEditable, storefrontEditable } from '@shared/ui/shop_access'
 import type { InertiaProps } from '~/types'
 import { t } from '~/lib/i18n'
 import { can } from '~/lib/permissions'
+import { useShopCopies } from '~/hooks/use_shop_copies'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { ShopSettingsForm, type SellerShop } from '~/components/seller/shop_settings_form'
+import { StoreSection } from '~/components/seller/store_section'
 
 /*
  * `/seller/{shopSlug}/settings` (docs/08 §2.5 `/settings` row; R1-S part
- * 1b), rendered in the browser in the seller layout. Its one prop, `shop`,
+ * 1b), rendered in the browser in the seller layout. Its prop `shop`
  * is the shop as `getSellerShop` shows it to this member
  * (app/controllers/seller/shops/shop_controller.ts): the owner-only business
- * details and grievance contact are null for anyone but the owner.
+ * details and grievance contact are null for anyone but the owner. `store_url`
+ * is the store's public address and `media_base` where its pictures are.
+ *
+ * "Your store" stands first (`StoreSection`, store part S4b): whether customers
+ * can open it, its link, Publish, "Show in marketplace", the logo and the cover,
+ * each saved at once. The form below saves with its own button; both build on
+ * one version of the shop (`useShopCopies`), and one waits while the other saves.
  *
  * A member whose role holds `shop.profile.manage`, in a shop whose status
  * lets them edit the profile (`profileEditable`, the server's own gate,
@@ -20,19 +29,28 @@ import { ShopSettingsForm, type SellerShop } from '~/components/seller/shop_sett
  * or a role without the permission. The UI hides; the server decides
  * (docs/08 §11.6).
  */
-type Props = InertiaProps<{ shop: SellerShop }>
+type Props = InertiaProps<{ shop: SellerShop; store_url: string; media_base: string }>
 
-export default function SellerSettings({ shop, current_shop: current }: Props) {
+export default function SellerSettings({
+  shop,
+  store_url: storeUrl,
+  media_base: mediaBase,
+  current_shop: current,
+}: Props) {
+  const { formShop, storeShop, onFormShop, onStoreSaved, onStoreFound } = useShopCopies(shop)
+  const [formBusy, setFormBusy] = useState(false)
+  const [storeBusy, setStoreBusy] = useState(false)
   if (!current) return null
   const permitted = can(current, 'shop.profile.manage')
   const editable = permitted && profileEditable(current.status, current.role)
+  const publishable = permitted && storefrontEditable(current.status)
   let reason: string | null = null
   if (!permitted) reason = t('seller.settings.read_only_role')
   else if (!editable) reason = t('seller.settings.read_only_status')
   return (
     <>
-      <Head title={t('seller.settings.page_title', { name: shop.name })} />
-      <div className="max-w-2xl space-y-6">
+      <Head title={t('seller.settings.page_title', { name: storeShop.name })} />
+      <div className="max-w-2xl space-y-8">
         <header className="space-y-2">
           <h1
             tabIndex={-1}
@@ -47,7 +65,27 @@ export default function SellerSettings({ shop, current_shop: current }: Props) {
             <AlertDescription>{reason}</AlertDescription>
           </Alert>
         )}
-        {editable ? <ShopSettingsForm shop={shop} /> : <ShopProfile shop={shop} />}
+        <StoreSection
+          shop={storeShop}
+          storeUrl={storeUrl}
+          mediaBase={mediaBase}
+          editable={editable}
+          publishable={publishable}
+          held={formBusy}
+          onBusyChange={setStoreBusy}
+          onSaved={onStoreSaved}
+          onFound={onStoreFound}
+        />
+        {editable ? (
+          <ShopSettingsForm
+            shop={formShop}
+            held={storeBusy}
+            onShop={onFormShop}
+            onBusyChange={setFormBusy}
+          />
+        ) : (
+          <ShopProfile shop={storeShop} />
+        )}
       </div>
     </>
   )
@@ -106,7 +144,7 @@ function ShopProfile({ shop }: { shop: SellerShop }) {
       >
         {t('seller.settings.profile_heading')}
       </h2>
-      <dl className="divide-y rounded-lg border">
+      <dl className="bg-card divide-y rounded-lg border">
         {rows.map(([label, value]) => (
           <div key={label} className="grid gap-1 px-4 py-3 sm:grid-cols-3 sm:gap-4">
             <dt className="text-sm font-medium">{label}</dt>

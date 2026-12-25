@@ -93,9 +93,13 @@ export const REASON_LABEL: Record<string, Parameters<typeof t>[0]> = {
   data_entry_error: 'seller.stock.reason.data_entry_error',
 }
 
-const quantityMessage = (text: string, min: number) => {
-  const problem = quantityProblem(text, min)
-  return problem ? t(QUANTITY_MESSAGES[problem], { min }) : undefined
+// What is wrong with a typed number of units; `max` when the field has a limit of its own to name.
+export const quantityMessage = (text: string, min: number, max?: number) => {
+  const problem = quantityProblem(text, min, max)
+  if (problem === null) return undefined
+  if (problem === 'too_large' && max !== undefined)
+    return t('seller.stock.quantity_at_most', { max })
+  return t(QUANTITY_MESSAGES[problem], { min })
 }
 
 const REFUSAL_COPY: Record<ReturnType<typeof belowReservedCopy>['key'], Parameters<typeof t>[0]> = {

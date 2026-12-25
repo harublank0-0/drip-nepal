@@ -36,8 +36,11 @@ import type SellerMediaTransformer from '#transformers/seller/media_transformer'
 import type SellerProductTransformer from '#transformers/seller/product_transformer'
 import type SellerSellerContextTransformer from '#transformers/seller/seller_context_transformer'
 import type SellerShippingTransformer from '#transformers/seller/shipping_transformer'
+import type SellerShopCashOrderTransformer from '#transformers/seller/shop_cash_order_transformer'
+import type SellerShopOrderCommentTransformer from '#transformers/seller/shop_order_comment_transformer'
 import type SellerShopOrderOutcomeTransformer from '#transformers/seller/shop_order_outcome_transformer'
 import type SellerShopOrderSellerTransformer from '#transformers/seller/shop_order_seller_transformer'
+import type SellerShopParcelTransformer from '#transformers/seller/shop_parcel_transformer'
 import type SellerShopTransformer from '#transformers/seller/shop_transformer'
 import type SellerTabCountsTransformer from '#transformers/seller/tab_counts_transformer'
 import type ShopsPublicShopTransformer from '#transformers/shops/public_shop_transformer'
@@ -179,6 +182,14 @@ export namespace Data {
     export namespace Shipping {
       export type Variants = InferVariants<SellerShippingTransformer>
     }
+    export type ShopCashOrder = InferData<SellerShopCashOrderTransformer>
+    export namespace ShopCashOrder {
+      export type Variants = InferVariants<SellerShopCashOrderTransformer>
+    }
+    export type ShopOrderComment = InferData<SellerShopOrderCommentTransformer>
+    export namespace ShopOrderComment {
+      export type Variants = InferVariants<SellerShopOrderCommentTransformer>
+    }
     export type ShopOrderOutcome = InferData<SellerShopOrderOutcomeTransformer>
     export namespace ShopOrderOutcome {
       export type Variants = InferVariants<SellerShopOrderOutcomeTransformer>
@@ -186,6 +197,10 @@ export namespace Data {
     export type ShopOrderSeller = InferData<SellerShopOrderSellerTransformer>
     export namespace ShopOrderSeller {
       export type Variants = InferVariants<SellerShopOrderSellerTransformer>
+    }
+    export type ShopParcel = InferData<SellerShopParcelTransformer>
+    export namespace ShopParcel {
+      export type Variants = InferVariants<SellerShopParcelTransformer>
     }
     export type Shop = InferData<SellerShopTransformer>
     export namespace Shop {

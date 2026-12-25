@@ -41,6 +41,7 @@ const BODIES: Record<string, unknown> = {
   recordFulfillmentEvent: { event: 'packed' },
   recordCodCollection: { outcome: 'collected', amount_minor: 110000 },
   recordCourierCancellation: { outcome: 'cancelled', requested_by: 'vendor' },
+  addShopOrderComment: { body: 'Pack with care' },
   createShopChatPhoto: { mime: 'image/jpeg', bytes: 2048 },
   rekeyShopCourierAccount: { credentials: { token: NCM_TOKEN }, password: OWNER_PASSWORD },
   disableShopCourierAccount: { password: OWNER_PASSWORD },
