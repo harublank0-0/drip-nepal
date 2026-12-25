@@ -157,6 +157,20 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
     support_email: MARKUP,
     support_phone: MARKUP,
   },
+  'shop_order.items_rejected.customer': {
+    number: 'DN-ABC1234-1',
+    orderNumber: 'DN-ABC1234',
+    shopName: MARKUP,
+    rejectedLines: [MARKUP_LINE],
+    lines: [MARKUP_LINE],
+    total: 'Rs 3,997',
+    reason: 'out_of_stock',
+    trackUrl: MARKUP,
+    trackUntil: '1 Jan 2027, 12:00 am',
+    district: MARKUP,
+    support_email: MARKUP,
+    support_phone: MARKUP,
+  },
   // The customer's emails of a parcel's steps, a cancellation and the cash (R1-S part 6d-iii),
   // each with every value it may print, so a branch that prints one raw would show.
   ...Object.fromEntries(
@@ -202,6 +216,7 @@ const ORDER_VALUES: Partial<Record<EmailTemplate, EmailValues>> = {
 const APOSTROPHES: Partial<Record<EmailTemplate, string>> = {
   'shop_order.placed.shop': "customer's",
   'shop_order.rejected.customer': "shop's",
+  'shop_order.items_rejected.customer': "shop's",
   'shop_order.record_cash_reminder.shop': "can't",
   'shop_order.record_delivery_reminder.shop': "can't",
   'shop_order.cancelled.shop': "there's",

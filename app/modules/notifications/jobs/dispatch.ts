@@ -44,6 +44,7 @@ import type {
   ShopOrderParcelNotice,
   ShopOrderCancellationDeclined,
   ShopOrderPlaced,
+  ShopOrderItemsRejected,
   ShopOrderRejected,
   TextEvent,
   UserTokenIssued,
@@ -147,6 +148,9 @@ import type {
  *   the customer's ID, or the word `guest`. A shop order that is accepted and then
  *   rejected (a late rejection, 05 §6.1) has both templates; `send_email` fails the
  *   "accepted" row of a shop order rejected meanwhile as `superseded`.
+ * - `shop_order.items_rejected`, sent by a `rejectShopOrder` that keeps some units, template
+ *   `shop_order.items_rejected.customer`: as the two above, but the event ID is the
+ *   `order_events` row's, so each such rejection of a shop order has its own email.
  * - `shop_order.cancelled` and `payment.cod_collected` (R1-S part 6d-iii), sent by the
  *   return to origin and by `recordCodCollection` `collected`, templates
  *   `shop_order.cancelled.customer` and `payment.cod_collected.customer`: as the two
@@ -225,6 +229,7 @@ export async function dispatchNotification(payload: DispatchPayload): Promise<Di
   if (
     payload.event === 'shop_order.accepted' ||
     payload.event === 'shop_order.rejected' ||
+    payload.event === 'shop_order.items_rejected' ||
     payload.event === 'shop_order.cancelled' ||
     payload.event === 'shop_order.cancellation_declined' ||
     payload.event === 'payment.cod_collected'
@@ -828,6 +833,7 @@ function dispatchParcelNotice(
 type ShopOrderCustomerNotice =
   | ShopOrderAccepted
   | ShopOrderRejected
+  | ShopOrderItemsRejected
   | ShopOrderCancelled
   | ShopOrderCancellationDeclined
   | CodCollected
@@ -836,6 +842,7 @@ type ShopOrderCustomerNotice =
 const SHOP_ORDER_CUSTOMER_TEMPLATES: Record<ShopOrderCustomerNotice['event'], EmailTemplate> = {
   'shop_order.accepted': 'shop_order.accepted.customer',
   'shop_order.rejected': 'shop_order.rejected.customer',
+  'shop_order.items_rejected': 'shop_order.items_rejected.customer',
   'shop_order.cancelled': 'shop_order.cancelled.customer',
   'shop_order.cancellation_declined': 'shop_order.cancellation_declined.customer',
   'payment.cod_collected': 'payment.cod_collected.customer',
@@ -852,7 +859,7 @@ function dispatchShopOrderCustomerNotice(
       notDispatched(ids, 'order_missing', payload.request_id)
       return { kind: 'dropped', reason: 'order_missing' } as const
     }
-    // The courier can refuse more than once, and each time the customer is told.
+    // The courier can refuse, and the shop reject items, more than once: each time is told.
     const eventId = 'order_event_id' in payload ? payload.order_event_id : customer.shopOrderId
     const dedupeKey = `${eventId}:${template}:${customer.customerUserId ?? 'guest'}`
 

@@ -5,8 +5,12 @@ import type { Problem } from '@shared/api/problem'
 import { ORDER_LIMITS } from '@shared/constants/limits'
 import {
   REJECTION_REASONS,
+  itemsRejectionBody,
+  readRejectedUnits,
   rejectionBody,
+  unitsLeft,
   type MainOrderAction,
+  type RejectableLine,
   type RejectionReason,
   type ShopOrderAction,
 } from '@shared/ui/shop_order_actions'
@@ -20,6 +24,7 @@ import { focusPageHeading } from '~/lib/page_heading'
 import { Button } from '~/components/ui/button'
 import { ConfirmDialog } from '~/components/common/confirm_dialog'
 import { ChoiceField } from '~/components/forms/choice_field'
+import { TextField } from '~/components/forms/text_field'
 import { TextareaField } from '~/components/forms/textarea_field'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { OrderActionButton } from '~/components/seller/order_action_button'
@@ -37,11 +42,15 @@ import { OrderActionButton } from '~/components/seller/order_action_button'
  *   fields, and its confirm button is not `--destructive`: accepting is not
  *   what that colour is kept for (08 §1.4).
  * - "Reject order" sends `rejectShopOrder` ⚷ for the whole order
- *   (`scope: "all"`; rejecting some items waits until after the launch, 01
- *   §5.5). The required reason and the optional note are fields inside the
+ *   (`scope: "all"`). The required reason and the optional note are fields inside the
  *   dialog (08 §7.3 rule 3); the note is kept permanently, so it shows the
  *   permanent-note text (08 §7.1), and it is sent only when it holds
  *   something.
+ * - "Reject some items" sends the same operation with `scope: "items"`: how many units of each
+ *   line the shop cannot supply, then the same reason and note. The rest of the order is
+ *   accepted with it (02 J-12 step 6), which the dialog says. A number the line does not have
+ *   shows under that line; nothing named, or everything, shows above the lines and is not sent
+ *   (the whole order has its own button).
  * - "Record phone confirmation" sends `recordPhoneConfirmation` ⚷ (proposed)
  *   after a tier 1 `ConfirmDialog` that asks whether the customer confirmed the
  *   order on the phone and says it cannot be undone. It has no fields: the
@@ -69,7 +78,10 @@ import { OrderActionButton } from '~/components/seller/order_action_button'
  * gone, since a dialog opened from a button of its own has no trigger for
  * the primitive to return to.
  */
-export type OrderOutcome = 'accepted' | 'rejected' | 'phone_confirmed'
+export type OrderOutcome = 'accepted' | 'rejected' | 'items_rejected' | 'phone_confirmed'
+
+// A line of the order as the item rejection lists it.
+export type OrderLine = RejectableLine & { title: string; variant_label: string }
 
 type RejectBody = Route.Body<'rejectShopOrder'>
 
@@ -95,6 +107,7 @@ const REJECTION_LABEL: Record<RejectionReason, Parameters<typeof t>[0]> = {
 const BUTTON_LABEL: Record<ShopOrderAction, Parameters<typeof t>[0]> = {
   accept: 'seller.order.accept',
   reject: 'seller.order.reject',
+  reject_items: 'seller.order.reject_items',
   confirm_phone: 'seller.order.confirm_phone',
 }
 
@@ -271,14 +284,12 @@ export function PhoneConfirmationDialog({
   )
 }
 
-export function RejectOrderDialog({
-  shopSlug,
-  number,
-  open,
-  onOpenChange,
-  onDone,
-  onCloseAutoFocus,
-}: DialogProps) {
+/*
+ * What the two rejection dialogs share: the required reason, the optional note, and the
+ * request with its key and its refusals. `send` gives the body for the reason and the note
+ * and answers whether the rejection is made; `fields` are the two inputs.
+ */
+function useRejection(shopSlug: string, number: string) {
   const mutation = useApiMutation()
   const intentKey = useIntentKey<{ number: string; body: RejectBody }>()
   const [reason, setReason] = useState<RejectionReason | ''>('')
@@ -289,7 +300,7 @@ export function RejectOrderDialog({
   const [problem, setProblem] = useState<Problem | null>(null)
   const [offline, setOffline] = useState(false)
 
-  async function reject() {
+  async function send(bodyOf: (reason: RejectionReason, note: string) => RejectBody) {
     setProblem(null)
     setOffline(false)
     setFieldErrors({})
@@ -297,9 +308,9 @@ export function RejectOrderDialog({
     if (reason === '') {
       setReasonMissing(true)
       document.getElementById(REJECT_REASON_ID)?.focus()
-      return
+      return false
     }
-    const body = rejectionBody(reason, note) satisfies RejectBody
+    const body = bodyOf(reason, note)
     const key = intentKey.for({ number, body })
     const outcome = await mutation.run(() =>
       client.request('rejectShopOrder', {
@@ -309,39 +320,25 @@ export function RejectOrderDialog({
         timeout: 30_000,
       })
     )
-    if (!outcome) return
-    if (outcome.ok) {
-      onOpenChange(false)
-      onDone('rejected')
-      return
-    }
+    if (!outcome) return false
+    if (outcome.ok) return true
     // After a timeout the order may be rejected: the values and the key stay, so a retry replays.
     if ('offline' in outcome) {
       setOffline(true)
-      return
+      return false
     }
     const found = outcome.problem
-    if (found.code === 'RATE_LIMITED') return
+    if (found.code === 'RATE_LIMITED') return false
     const split = splitServerErrors(found, new Set(['reason', 'note']), messageFor)
     setFieldErrors(Object.fromEntries(split.fields))
     // Only what no field took goes to the alert; a refusal without field items shows as it is.
     setProblem(split.fields.size > 0 && split.formLevel.length === 0 ? null : found)
     reloadFor(found)
+    return false
   }
 
-  return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t('seller.order.reject_title', { number })}
-      consequence={t('seller.order.reject_consequence')}
-      confirmLabel={t('seller.order.reject')}
-      pendingLabel={t('seller.order.rejecting')}
-      pending={mutation.pending}
-      retryIn={mutation.retryIn}
-      onConfirm={() => void reject()}
-      onCloseAutoFocus={onCloseAutoFocus}
-    >
+  const fields = (
+    <>
       <ChoiceField
         id={REJECT_REASON_ID}
         label={t('seller.order.reject_reason_label')}
@@ -374,6 +371,127 @@ export function RejectOrderDialog({
         onBlur={() => undefined}
       />
       <ProblemAlert problem={problem} offline={offline} entity="shop_order" />
+    </>
+  )
+  return { mutation, send, fields }
+}
+
+export function RejectOrderDialog({
+  shopSlug,
+  number,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: DialogProps) {
+  const rejection = useRejection(shopSlug, number)
+
+  async function reject() {
+    if (await rejection.send(rejectionBody)) {
+      onOpenChange(false)
+      onDone('rejected')
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('seller.order.reject_title', { number })}
+      consequence={t('seller.order.reject_consequence')}
+      confirmLabel={t('seller.order.reject')}
+      pendingLabel={t('seller.order.rejecting')}
+      pending={rejection.mutation.pending}
+      retryIn={rejection.mutation.retryIn}
+      onConfirm={() => void reject()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      {rejection.fields}
+    </ConfirmDialog>
+  )
+}
+
+const CHOICE_PROBLEM = {
+  all: 'seller.order.reject_items_all',
+  none: 'seller.order.reject_items_none',
+} as const
+
+const rejectedUnitsId = (lineId: string) => `reject-units-${lineId}`
+
+export function RejectItemsDialog({
+  lines,
+  shopSlug,
+  number,
+  open,
+  onOpenChange,
+  onDone,
+  onCloseAutoFocus,
+}: DialogProps & { lines: readonly OrderLine[] }) {
+  const rejection = useRejection(shopSlug, number)
+  // The lines as the dialog opened: a refusal reads the order again, which must not move the fields.
+  const [offered] = useState(() => lines.filter((line) => unitsLeft(line) > 0))
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const [invalid, setInvalid] = useState<readonly string[]>([])
+  const [choice, setChoice] = useState<'none' | 'all' | null>(null)
+
+  async function reject() {
+    const read = readRejectedUnits(offered, typed)
+    setInvalid(read.invalid)
+    const wrong = read.invalid.length > 0 ? null : read.all ? 'all' : 'none'
+    const unusable = read.invalid.length > 0 || read.all || read.items.length === 0
+    setChoice(unusable ? wrong : null)
+    if (unusable) {
+      document.getElementById(rejectedUnitsId(read.invalid[0] ?? offered[0].id))?.focus()
+      return
+    }
+    if (await rejection.send((reason, note) => itemsRejectionBody(read.items, reason, note))) {
+      onOpenChange(false)
+      onDone('items_rejected')
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('seller.order.reject_items_title', { number })}
+      consequence={t('seller.order.reject_items_consequence')}
+      confirmLabel={t('seller.order.reject_items_confirm')}
+      pendingLabel={t('seller.order.rejecting')}
+      pending={rejection.mutation.pending}
+      retryIn={rejection.mutation.retryIn}
+      onConfirm={() => void reject()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      {offered.map((line, index) => (
+        <TextField
+          key={line.id}
+          id={rejectedUnitsId(line.id)}
+          label={t('seller.order.reject_items_line', {
+            item: line.variant_label === '' ? line.title : `${line.title}, ${line.variant_label}`,
+            left: unitsLeft(line),
+          })}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={typed[line.id] ?? '0'}
+          errors={
+            invalid.includes(line.id)
+              ? [t('seller.order.reject_items_count_invalid', { most: unitsLeft(line) })]
+              : // What is wrong with the choice as a whole goes to the field that takes focus.
+                index === 0 && choice !== null
+                ? [t(CHOICE_PROBLEM[choice])]
+                : []
+          }
+          onChange={(next) => {
+            setTyped((previous) => ({ ...previous, [line.id]: next }))
+            setInvalid((previous) => previous.filter((id) => id !== line.id))
+            setChoice(null)
+          }}
+          onBlur={() => undefined}
+        />
+      ))}
+      {rejection.fields}
     </ConfirmDialog>
   )
 }
@@ -388,12 +506,14 @@ const ACTION_BUTTON = 'h-11 text-base md:h-9 md:text-sm'
 export function OrderActionButtons({
   shopSlug,
   number,
+  lines,
   actions,
   main,
   onDone,
 }: {
   shopSlug: string
   number: string
+  lines: readonly OrderLine[]
   actions: readonly ShopOrderAction[]
   // The page's one main action, which may be one of these.
   main: MainOrderAction | null
@@ -436,6 +556,9 @@ export function OrderActionButtons({
       )}
       {dialog === 'accept' && <AcceptOrderDialog key={control.turn} {...dialogProps} />}
       {dialog === 'reject' && <RejectOrderDialog key={control.turn} {...dialogProps} />}
+      {dialog === 'reject_items' && (
+        <RejectItemsDialog key={control.turn} lines={lines} {...dialogProps} />
+      )}
       {dialog === 'confirm_phone' && (
         <PhoneConfirmationDialog key={control.turn} {...dialogProps} />
       )}

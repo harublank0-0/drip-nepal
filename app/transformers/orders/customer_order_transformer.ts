@@ -8,7 +8,10 @@ import {
   type TrackedShipment,
 } from '#modules/orders/queries'
 import { money } from '#transformers/catalog/storefront_transformer'
-import { confirmByJson } from '#transformers/checkout/order_confirmation_transformer'
+import {
+  confirmByJson,
+  notSuppliedJson,
+} from '#transformers/checkout/order_confirmation_transformer'
 
 /*
  * The signed-in customer's orders as `listMyOrders` and `getMyOrder` answer them,
@@ -108,6 +111,10 @@ function shopOrderJson(shopOrder: CustomerShopOrder, now: Date) {
     },
     timeline: shopOrder.events.map((event) => ({ type: event.type, at: event.at.toISOString() })),
     ...cancellationJson(shopOrder),
+    not_supplied: notSuppliedJson(
+      shopOrder,
+      shopOrder.payment.method === 'cod' ? shopOrder.payment : null
+    ),
     shipping_fee: money(shopOrder.shippingFeeMinor, 'NPR'),
     est_min_days: shopOrder.estMinDays,
     est_max_days: shopOrder.estMaxDays,

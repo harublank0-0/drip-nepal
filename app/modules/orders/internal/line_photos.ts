@@ -20,7 +20,8 @@ export async function photosOf(
   )
 }
 
-// What a row of a seller's list knows an order by: its first line, and the units of all of them.
+// What a row of a seller's list knows an order by: its first line that keeps a unit, and the units of
+// all of them, less those the shop rejected (05 §3.6). An order rejected whole counts as placed.
 export type LeadItem = { title: string; variantLabel: string; photo: LinePhoto }
 export type ShopOrderGoods = { leadItem: LeadItem; itemCount: number }
 
@@ -43,13 +44,15 @@ export async function shopOrderGoods(
     .whereIn('shop_order_id', shopOrderIds)
     .groupBy('shop_order_id')
     .select('shop_order_id')
-    .select(db.raw('sum(quantity)::int AS units'))
+    .select(
+      db.raw('COALESCE(NULLIF(sum(quantity - rejected_quantity), 0), sum(quantity))::int AS units')
+    )
   const unitsOf = new Map(units.map((row) => [row.shop_order_id, row.units]))
   const leads: LeadRow[] = await client
     .from('order_items')
     .whereIn('shop_order_id', shopOrderIds)
     .distinctOn('shop_order_id')
-    .orderBy([{ column: 'shop_order_id' }, { column: 'created_at' }, { column: 'id' }])
+    .orderByRaw('shop_order_id, rejected_quantity >= quantity, created_at, id')
     .select(
       'shop_order_id',
       'product_title_snapshot',

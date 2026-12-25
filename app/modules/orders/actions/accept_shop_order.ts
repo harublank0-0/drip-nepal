@@ -1,3 +1,4 @@
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { InvalidStateTransition } from '#exceptions/domain_error'
 import { recordAudit } from '#modules/audit/actions/record_audit'
 import type { Actor } from '#modules/platform/actor'
@@ -6,6 +7,7 @@ import { sendJob } from '#modules/platform/jobs'
 import { allowedTargets, assertTransition } from '#modules/platform/state_machine'
 import { lockShipmentChain } from '#modules/orders/actions/book_courier_shipment'
 import { recomputeOrderStatus } from '#modules/orders/actions/recompute_order_status'
+import type { ShopOrderStatus } from '#modules/orders/domain/shop_order_status'
 import { SHOP_ORDER } from '#modules/orders/domain/shop_order_machine'
 import { shopOrderOutcome, type ShopOrderOutcome } from '#modules/orders/queries'
 
@@ -50,45 +52,8 @@ export async function acceptShopOrder<T>(
     )
     assertTransition(SHOP_ORDER, shopOrder.status, 'accepted')
 
-    const moved = await trx
-      .from('shop_orders')
-      .where({ id: shopOrder.id, shop_id: command.shopId, status: 'awaiting_acceptance' })
-      .update({
-        status: 'accepted',
-        accepted_at: trx.raw('now()'),
-        version: trx.raw('version + 1'),
-        updated_at: trx.raw('now()'),
-      })
-      .returning('id')
-    if (moved.length !== 1) {
-      throw new InvalidStateTransition(
-        shopOrder.status,
-        allowedTargets(SHOP_ORDER, shopOrder.status)
-      )
-    }
-    await trx.table('shipments').insert({ shop_order_id: shopOrder.id, shop_id: command.shopId })
-    await trx.table('order_events').insert({
-      order_id: order.id,
-      shop_order_id: shopOrder.id,
-      type: 'shop_order.accepted',
-      visibility: 'customer',
-      data: JSON.stringify({ from: 'awaiting_acceptance', to: 'accepted' }),
-      actor_type: actor.type,
-      actor_user_id: actor.userId,
-    })
+    await moveToAccepted(trx, { order, shopOrder }, actor)
     await recomputeOrderStatus(trx, order, actor)
-    await recordAudit(trx, {
-      actorType: actor.type,
-      actorUserId: actor.userId,
-      actorRole: actor.role,
-      requestId: actor.requestId,
-      ipHash: actor.ipHash ?? null,
-      action: 'shop_order.accept',
-      subjectType: 'shop_order',
-      subjectId: shopOrder.id,
-      shopId: command.shopId,
-      changes: { status: { from: 'awaiting_acceptance', to: 'accepted' } },
-    })
     await sendJob(trx, 'notifications.dispatch', {
       event: 'shop_order.accepted',
       shop_order_id: shopOrder.id,
@@ -99,5 +64,59 @@ export async function acceptShopOrder<T>(
       status: 200,
       body: context.present(await shopOrderOutcome(shopOrder.id, { client: trx })),
     }
+  })
+}
+
+/*
+ * `awaiting_acceptance → accepted` itself, for `acceptShopOrder` and for a `rejectShopOrder`
+ * that keeps some units (docs/05 §3.6, §6.1): the compare-and-set, the `pending` shipment, the
+ * customer's `shop_order.accepted` event and the audit row. The caller holds the locks, has
+ * asserted the transition, then recomputes the parent and sends its own email job.
+ */
+export async function moveToAccepted(
+  trx: TransactionClientContract,
+  {
+    order,
+    shopOrder,
+  }: {
+    order: { id: string }
+    shopOrder: { id: string; shop_id: string; status: ShopOrderStatus }
+  },
+  actor: Actor
+): Promise<void> {
+  const moved = await trx
+    .from('shop_orders')
+    .where({ id: shopOrder.id, shop_id: shopOrder.shop_id, status: 'awaiting_acceptance' })
+    .update({
+      status: 'accepted',
+      accepted_at: trx.raw('now()'),
+      version: trx.raw('version + 1'),
+      updated_at: trx.raw('now()'),
+    })
+    .returning('id')
+  if (moved.length !== 1) {
+    throw new InvalidStateTransition(shopOrder.status, allowedTargets(SHOP_ORDER, shopOrder.status))
+  }
+  await trx.table('shipments').insert({ shop_order_id: shopOrder.id, shop_id: shopOrder.shop_id })
+  await trx.table('order_events').insert({
+    order_id: order.id,
+    shop_order_id: shopOrder.id,
+    type: 'shop_order.accepted',
+    visibility: 'customer',
+    data: JSON.stringify({ from: 'awaiting_acceptance', to: 'accepted' }),
+    actor_type: actor.type,
+    actor_user_id: actor.userId,
+  })
+  await recordAudit(trx, {
+    actorType: actor.type,
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    requestId: actor.requestId,
+    ipHash: actor.ipHash ?? null,
+    action: 'shop_order.accept',
+    subjectType: 'shop_order',
+    subjectId: shopOrder.id,
+    shopId: shopOrder.shop_id,
+    changes: { status: { from: 'awaiting_acceptance', to: 'accepted' } },
   })
 }

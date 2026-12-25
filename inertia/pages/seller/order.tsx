@@ -42,6 +42,7 @@ const DONE_MESSAGE: Record<
 > = {
   accepted: 'seller.order.accepted_done',
   rejected: 'seller.order.rejected_done',
+  items_rejected: 'seller.order.reject_items_done',
   phone_confirmed: 'seller.order.phone_confirmed_done',
   booked: 'seller.order.booked_done',
   booking_cancelled: 'seller.order.booking_cancelled_done',

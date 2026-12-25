@@ -75,6 +75,9 @@
  *   to the customer, for one shop order: the reason as a label, its lines, the
  *   assurance that nothing is owed, and the order link. The vendor's note is not
  *   in it.
+ * - `shop_order.items_rejected.customer`: the "partly rejected" email of `rejectShopOrder`,
+ *   to the customer: the units the shop could not supply and the reason as a label, what
+ *   still comes and the cash to pay for it, and the order link. Never the vendor's note.
  * - The customer's emails of a parcel's steps (01 AC-FR-NOT-002-1; 05 §6.3; R1-S part
  *   6d-iii), each for one shop order and with the same order link and lines:
  *   `shipment.shipped.customer` (the courier and the tracking number and link),
@@ -118,6 +121,7 @@ export const EMAIL_TEMPLATES = [
   'shop_order.placed.shop',
   'shop_order.accepted.customer',
   'shop_order.rejected.customer',
+  'shop_order.items_rejected.customer',
   'shipment.shipped.customer',
   'shipment.tracking_updated.customer',
   'shipment.delivered.customer',

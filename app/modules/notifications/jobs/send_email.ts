@@ -23,6 +23,7 @@ import {
 } from '#modules/messaging/queries'
 import {
   codOutcomeOf,
+  itemsRejectionEmail,
   orderEmail,
   shipmentEventEmail,
   shopOrderCustomerEmail,
@@ -31,6 +32,7 @@ import {
   shopOrderEmail,
   type TrackedShipment,
   type CodOutcome,
+  type ItemsRejectionEmail,
   type OrderEmail,
   type ParcelNotice,
   type ShipmentEventEmail,
@@ -57,6 +59,7 @@ import {
   parcelNoticeValues,
   shopCancelledValues,
   customerOrderValues,
+  itemsRejectedCustomerValues,
   shipmentCustomerValues,
   shopOrderCustomerValues,
   shopOrderValues,
@@ -250,6 +253,11 @@ type Recipient =
       data: ShopOrderCustomerEmail | null
       // Read for a refused cancellation only.
       parcel: TrackedShipment | null
+    }
+  | {
+      kind: 'items_rejected_customer'
+      data: ShopOrderCustomerEmail | null
+      rejection: ItemsRejectionEmail | null
     }
   | {
       kind: 'shipment_customer'
@@ -506,6 +514,13 @@ async function readRecipient(
       parcel: await parcelNoticeOf(payload.shipment_id, { client }),
     }
   }
+  if (payload.event === 'shop_order.items_rejected') {
+    return {
+      kind: 'items_rejected_customer',
+      data: await shopOrderCustomerEmail(payload.shop_order_id, { client }),
+      rejection: await itemsRejectionEmail(payload.order_event_id, { client }),
+    }
+  }
   if (payload.event === 'shipment.updated') {
     return {
       kind: 'shipment_customer',
@@ -530,6 +545,7 @@ function userOf(recipient: Recipient): string | null | undefined {
     case 'order':
       return recipient.order?.customerUserId
     case 'shop_order_customer':
+    case 'items_rejected_customer':
     case 'shipment_customer':
       return recipient.data?.order.customerUserId
     // A shop's rows are checked by shop instead. A chat's customer may have moved into an account
@@ -672,6 +688,26 @@ function shopOrderCustomerSendable(
   if (data.order.email === null) return { reason: 'recipient_unreachable' }
   if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
   return { to: data.order.email, values: { ...shopOrderCustomerValues(data), ...supportValues() } }
+}
+
+/*
+ * The customer's email of a rejection of some items, or why it can no longer be sent: once the shop
+ * order is rejected whole or cancelled, that news alone matters, as for the "accepted" email.
+ */
+function itemsRejectedSendable(
+  row: ClaimedRow,
+  { data, rejection }: Extract<Recipient, { kind: 'items_rejected_customer' }>
+): Ready | { reason: string } {
+  if (!data || !rejection || rejection.shopOrderId !== data.shopOrder.id) {
+    return { reason: 'order_missing' }
+  }
+  if (data.status === 'rejected' || data.status === 'cancelled') return { reason: 'superseded' }
+  if (data.order.email === null) return { reason: 'recipient_unreachable' }
+  if (!sameAddress(data.order.email, row.to_address_hash)) return { reason: 'address_changed' }
+  return {
+    to: data.order.email,
+    values: { ...itemsRejectedCustomerValues(data, rejection), ...supportValues() },
+  }
 }
 
 /*
@@ -885,6 +921,12 @@ function sendable(
       return { reason: 'superseded' }
     }
     return shopOrderCustomerSendable(row, recipient.data, template)
+  }
+  if (
+    recipient.kind === 'items_rejected_customer' &&
+    template === 'shop_order.items_rejected.customer'
+  ) {
+    return itemsRejectedSendable(row, recipient)
   }
   if (recipient.kind === 'shipment_customer') {
     return shipmentCustomerSendable(row, recipient, template)

@@ -12,7 +12,10 @@ import {
   courierActions,
   fulfillmentActions,
   mainOrderAction,
+  itemsRejectionBody,
+  offersItemRejection,
   offersPhoneConfirmation,
+  readRejectedUnits,
   rejectionBody,
   shopOrderActions,
   shownShipmentStatus,
@@ -28,6 +31,58 @@ import {
  * page only offers: the server decides.
  */
 const SHIPMENTS = [null, ...SHIPMENT_STATUSES]
+
+test.group('T-ORD-003 rejecting some items on the order page', () => {
+  const line = (id: string, quantity: number, rejected = 0) => ({
+    id,
+    quantity,
+    rejected_quantity: rejected,
+  })
+
+  test('T-ORD-003 it is offered with the whole rejection, while more than one unit is left', ({
+    assert,
+  }) => {
+    assert.isTrue(offersItemRejection(['accept', 'reject'], [line('a', 2)]))
+    assert.isTrue(offersItemRejection(['reject'], [line('a', 1), line('b', 1)]))
+    assert.isFalse(offersItemRejection(['reject'], [line('a', 1)]))
+    assert.isFalse(offersItemRejection(['reject'], [line('a', 3, 2), line('b', 1, 1)]))
+    assert.isFalse(offersItemRejection([], [line('a', 5)]))
+  })
+
+  test('T-ORD-003 the numbers typed become the lines to reject; a wrong one is named, and all of them is the whole order', ({
+    assert,
+  }) => {
+    const lines = [line('a', 3, 1), line('b', 1)]
+    assert.deepEqual(readRejectedUnits(lines, { a: ' 1 ', b: '' }), {
+      items: [{ order_item_id: 'a', quantity: 1 }],
+      invalid: [],
+      all: false,
+    })
+    assert.deepEqual(readRejectedUnits(lines, {}), { items: [], invalid: [], all: false })
+    assert.isTrue(readRejectedUnits(lines, { a: '2', b: '1' }).all)
+    for (const wrong of ['3', '-1', '1.5', 'one']) {
+      const read = readRejectedUnits(lines, { a: wrong, b: '1' })
+      assert.deepEqual([read.invalid, read.all], [['a'], false], wrong)
+    }
+  })
+
+  test('T-ORD-003 the body names the items, the reason and a note that holds something', ({
+    assert,
+  }) => {
+    const items = [{ order_item_id: 'a', quantity: 1 }]
+    assert.deepEqual(itemsRejectionBody(items, 'other', ' '), {
+      scope: 'items',
+      items,
+      reason: 'other',
+    })
+    assert.deepEqual(itemsRejectionBody(items, 'other', ' Torn '), {
+      scope: 'items',
+      items,
+      reason: 'other',
+      note: 'Torn',
+    })
+  })
+})
 
 test.group('T-ORD-017 the actions an order offers', () => {
   test('T-ORD-017 a role that may not process orders is offered nothing: {status}')

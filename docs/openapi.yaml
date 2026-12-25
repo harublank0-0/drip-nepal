@@ -5465,8 +5465,9 @@ paths:
         without `status=awaiting_acceptance` or a cursor made for another sort or other filters is 400
         `INVALID_QUERY_PARAMETER`. Each row carries `recipient_masked` (the name's initial, the
         district and the phone's last four digits) and never `recipient`, for every role, so the
-        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered; `lead_item`
-        is the order's first line, by which the shop knows it;
+        list cannot hand out contact (07 §5.2 rule 1); `item_count` is the units ordered less those
+        the shop rejected (all of them when it rejected the whole order); `lead_item` is the order's
+        first line with units left, by which the shop knows it;
         `shipment_status` is the live shipment's (null before acceptance). The page
         `/seller/{shopSlug}/orders` reads the same query and transformer. No side effects. Charged
         to `api_user` (06 §9.1). T-ORD-016, T-ORD-116, T-ORD-118, T-ORD-119, T-SEC-033, T-SEC-001, T-API-003, T-API-016.
@@ -7323,10 +7324,12 @@ paths:
       description: |
         Actor, gate and scope as `acceptShopOrder`. The body members are the whole input
         (`unknown_field` otherwise, T-SEC-003); no query parameter.
-        R1-S builds the whole-order rejection only (01 §5.5: FR-ORD-003 is partly built):
-        `scope: "all"` rejects every remaining unit. `scope: "items"` is part of the contract
-        but waits until after the launch: 422 `VALIDATION_FAILED` with `not_available` on
-        `scope`; `items` sent with `all` is 422 `not_allowed` on `items`. `reason` is one of the
+        `scope: "all"` rejects every remaining unit; `items` sent with it is 422 `not_allowed` on
+        `items`. `scope: "items"` rejects the units it names and accepts the rest: `items` missing
+        or empty is 422 `required` on `items`, a line named twice `duplicate` on
+        `items.N.order_item_id`, more units than the line has left `max` on `items.N.quantity`,
+        and an ID that is not a line of this shop order is 404 `NOT_FOUND` (T-SEC-001 case (c)).
+        Items that cover every unit left are a whole rejection. `reason` is one of the
         four of 04a §11.2 (422 `enum` otherwise); `note` is optional, at most 500 characters
         after NFC, a blank one is none, and is kept for the record's life under the
         no-contact-data rule (04 §19.1).
@@ -7336,9 +7339,9 @@ paths:
         that has been requested, is 409 `INVALID_STATE_TRANSITION` whose `current_status` is the
         shop order's (`accepted`, 06 §5.1) and whose `detail` says why: cancel the booking while
         the parcel is not yet picked up, else that the parcel has shipped.
-        Side effects, in one transaction with the order, shop order, shipment, COD payment,
-        stock and reservation rows locked in the order of 05 §4.4: the shop order's compare-and-set
-        to `rejected` with `rejection_reason` and `rejected_at`; every line's `rejected_quantity`
+        Side effects of a whole rejection, in one transaction with the order, shop order, shipment,
+        COD payment, stock and reservation rows locked in the order of 05 §4.4: the shop order's
+        compare-and-set to `rejected` with `rejection_reason` and `rejected_at`; every line's `rejected_quantity`
         set to its remaining units; the COD payment `awaiting_collection` to `cancelled`, its
         amount unchanged (refunds of a gateway payment are R1.1's); every open reservation
         `released` with one `release` movement each (`reason_code` `rejected_by_shop`,
@@ -7350,11 +7353,20 @@ paths:
         with the reason code and never the note; and the job `notifications.dispatch` for
         `shop_order.rejected`, whose email gives the reason as a sentence and never the note. A
         manual shipment of a shop order rejected after acceptance keeps its last state (05 §6.3).
+        Side effects of rejecting some items, under the same locks (05 §6.1, §8.7): each line's
+        `rejected_quantity` goes up by its units; the COD payment and its allocation go down by the
+        units' amount after discounts and not by the delivery fee, while the totals of the order
+        stay as placed; the units leave the stock's `reserved` with one `release` movement per
+        line, and a reservation for the units kept replaces the old one; a shop order that awaited
+        acceptance becomes `accepted` as by `acceptShopOrder`; the `shop_order.items_rejected`
+        event, visible to the customer, with `{items, reason, note?}`; audit
+        `shop_order.reject_items` with the items, the reason and the cash before and after; and the
+        job `notifications.dispatch` for `shop_order.items_rejected`, the one email of this call.
         The answer is the `ShopOrderOutcome`, as for `acceptShopOrder`. Idempotency: ⚷, 24 h; a
         replay returns the same 200 and the stock is released once; the same key with another
-        body is 422 `IDEMPOTENCY_KEY_REUSED`. T-ORD-017, T-ORD-004 (the COD part), T-ORD-009,
-        T-NOT-003, T-SEC-001, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M6, built in R1-S part
-        6b-i.
+        body is 422 `IDEMPOTENCY_KEY_REUSED`. T-ORD-017, T-ORD-003, T-ORD-004 (the COD part),
+        T-ORD-009, T-NOT-003, T-SEC-001, T-SEC-003, T-SEC-030, T-SEC-031. Release R1·M6, built in
+        R1-S part 6b-i, some items 2026-12-25.
       x-release: R1·M6
       x-permission: shop.orders.process
       x-idempotency: { required: true, retention_hours: 24 }
@@ -7370,6 +7382,14 @@ paths:
               outOfStock:
                 summary: The whole order, with a note for the record
                 value: { scope: all, reason: out_of_stock, note: Sold the last pair in the shop }
+              someItems:
+                summary: One unit of one line; the rest is accepted
+                value:
+                  scope: items
+                  reason: out_of_stock
+                  items:
+                    - order_item_id: 0199f2a0-7c3b-7d1e-9a54-2f6b8c0d1e2f
+                      quantity: 1
       responses:
         '200':
           description: The shop order is `rejected`; its stock is released and its COD payment `cancelled`.
@@ -14959,6 +14979,7 @@ components:
           timeline,
           can_cancel,
           cancellation,
+          not_supplied,
           shipping_fee,
           est_min_days,
           est_max_days,
@@ -14966,6 +14987,14 @@ components:
         ]
       properties:
         number: { $ref: '#/components/schemas/ShopOrderNumber' }
+        not_supplied:
+          description: >-
+            What the units the shop could not supply took off the package's part of `grand_total`,
+            which stays as placed (05 §3.6); `null` when nothing was, and for a package that was
+            rejected or cancelled.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
         shipping_fee: { $ref: '#/components/schemas/Money' }
         est_min_days: { type: integer, minimum: 0 }
         est_max_days:
@@ -15143,7 +15172,12 @@ components:
         placed_at: { $ref: '#/components/schemas/Timestamp' }
         acceptance_due_at: { $ref: '#/components/schemas/Timestamp' }
         late: { type: boolean, description: The flag of 05 §6.1; never a state. }
-        item_count: { type: integer, minimum: 1, description: The units ordered. }
+        item_count:
+          {
+            type: integer,
+            minimum: 1,
+            description: 'The units ordered less those rejected; all of them for a rejected order.',
+          }
         lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
         total: { $ref: '#/components/schemas/Money' }
         payment:
@@ -15290,7 +15324,12 @@ components:
         order_number: { $ref: '#/components/schemas/OrderNumber' }
         order_status: { $ref: '#/components/schemas/ShopOrderStatus' }
         status: { $ref: '#/components/schemas/ShipmentStatus' }
-        item_count: { type: integer, minimum: 1, description: The units ordered. }
+        item_count:
+          {
+            type: integer,
+            minimum: 1,
+            description: 'The units ordered less those rejected; all of them for a rejected order.',
+          }
         lead_item: { $ref: '#/components/schemas/ShopOrderLeadItem' }
         courier_name: { type: [string, 'null'], maxLength: 80 }
         tracking_number: { type: [string, 'null'], maxLength: 64 }
@@ -15726,8 +15765,8 @@ components:
     RejectShopOrderRequest:
       type: object
       description: |
-        `rejectShopOrder` (06 §13.5). R1-S builds `scope: "all"` only (01 §5.5): `items` is
-        422 `not_allowed` with it, and `scope: "items"` is 422 `not_available`.
+        `rejectShopOrder` (06 §13.5). `items` is required with `scope: "items"` and 422
+        `not_allowed` with `all`.
       additionalProperties: false
       required: [scope, reason]
       properties:
@@ -15735,19 +15774,21 @@ components:
           type: string
           enum: [all, items]
           description: |
-            `all` rejects every remaining unit. `items` (some lines or units, the rest accepted)
-            is specified for later and refused in R1-S.
+            `all` rejects every remaining unit. `items` rejects some lines or units and accepts
+            the rest.
         reason: { $ref: '#/components/schemas/ShopOrderRejectionReason' }
         note:
           type: [string, 'null']
           maxLength: 500
           description: |
             The vendor's remark, trimmed and NFC-normalised; blank or `null` is none. Kept for
-            the record's life in the `shop_order.rejected` event, never in an email or the audit
+            the record's life in the event of the rejection, never in an email or the audit
             row, so it must not hold contact data (04 §19.1).
         items:
           type: array
-          description: 'The lines of an item-level rejection, for `scope: "items"`; not built in R1-S.'
+          minItems: 1
+          maxItems: 50
+          description: 'The units to reject, for `scope: "items"`: each line at most once.'
           items:
             type: object
             additionalProperties: false
@@ -18710,3 +18751,6 @@ components:
 # 127. The cash file (2026-12-24, workspace part V6b; 06 note 154): `exportShopCash` (proposed) is new.
 # 128. The delivery estimate for the shop (2026-12-25; 06 note 156): `SellerShopOrder` gains
 #     `est_min_days`, `est_max_days` and `deliver_by`, and `ShopParcel` `deliver_by` and `late`.
+# 129. Rejecting some items (2026-12-25; 06 note 157): `rejectShopOrder` takes `scope: "items"` with
+#     `items`, 1 to 50 of them; `item_count` of `ShopOrderListItem` and `ShopParcel` leaves out the
+#     units rejected; `CustomerShopOrder` gains `not_supplied`.

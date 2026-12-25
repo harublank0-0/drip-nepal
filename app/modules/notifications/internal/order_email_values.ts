@@ -6,6 +6,7 @@ import {
   orderLinkExpiry,
   signOrderLink,
   type CodOutcome,
+  type ItemsRejectionEmail,
   type OrderEmail,
   type ParcelNotice,
   type OrderEmailLine,
@@ -173,8 +174,8 @@ export function codReminderValues(
 /*
  * `shop_order.accepted.customer` and `shop_order.rejected.customer` (01
  * AC-FR-NOT-002-1; R1-S part 6b-i): one shop order's email to the order's customer.
- * Values: `number` (the shop order's), `orderNumber`, `shopName`, `lines`, `total` (what
- * the courier collects for the parcel), `trackUrl` (`trackUrlOf`, the same link as the
+ * Values: `number` (the shop order's), `orderNumber`, `shopName`, `lines` and `total` (what
+ * still comes and what the courier collects for it, `ShopOrderEmail`), `trackUrl` (`trackUrlOf`, the same link as the
  * order-placed email), `trackUntil` for a guest's order only, while its link has not
  * expired: the Kathmandu time it expires, `ORDER_LINK_DAYS` after the order was placed,
  * which is sooner than 90 days from this email (R1-S part 6b-i review), `district` when the
@@ -203,6 +204,22 @@ export function shopOrderCustomerValues(data: ShopOrderCustomerEmail): EmailValu
   if (data.cancelReason !== null) values.cancelReason = data.cancelReason
   if (data.codCollectedMinor !== null) values.amountPaid = formatNPR(data.codCollectedMinor)
   return values
+}
+
+/*
+ * `shop_order.items_rejected.customer` (01 AC-FR-NOT-002-1 "partly rejected"; 05 §8.7): the shop
+ * order's values as above, whose `lines` and `total` are what still comes and its cash, and
+ * `reason`, the rejection's code, and `rejectedLines`, the units it took off. Never the note.
+ */
+export function itemsRejectedCustomerValues(
+  data: ShopOrderCustomerEmail,
+  rejection: ItemsRejectionEmail
+): EmailValues {
+  return {
+    ...shopOrderCustomerValues(data),
+    reason: rejection.reason,
+    rejectedLines: rejection.lines.map(lineValues),
+  }
 }
 
 // The courier's tracking link when it is an https one (`shipments_tracking_url_check`).

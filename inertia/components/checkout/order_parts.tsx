@@ -18,7 +18,7 @@ import { cn } from '~/lib/utils'
  * print alike (docs/08 §2.2, §3.1; 02 J-05, AC-J05-01, J-07 steps 1 and 2; 01
  * AC-FR-CHK-004-4; R1-S parts 4g-i and 5a). The order is a server prop, the
  * snapshots of what was placed (`orderConfirmationJson`, `trackedOrderJson`):
- * nothing here works out a total or the cash due for a package, and nothing here
+ * nothing here works out what a package's rejected units cost or the cash due, and nothing here
  * prints a name, phone, street or email address.
  *
  * - `ShopOrderBlock`: one card for a shop order, headed by the shop's name: its
@@ -42,6 +42,8 @@ type ConfirmedLine = {
   title: string
   variant_label: string
   quantity: number
+  // How many of them the shop could not supply; the package's cash is without them.
+  rejected_quantity: number
   line_total: Money
   image: { src: string; srcset: string } | null
 }
@@ -54,6 +56,8 @@ export type ConfirmedShopOrder = {
   lines: ConfirmedLine[]
   shipping_fee: Money
   total: Money
+  // What the units the shop could not supply took off `total`; null when nothing.
+  not_supplied: Money | null
   cod_amount: Money | null
   est_min_days: number
   est_max_days: number
@@ -133,6 +137,9 @@ export function ShopOrderBlock({
                   <p className="text-muted-foreground">
                     {t('checkout.complete.quantity', { count: line.quantity })}
                   </p>
+                  {line.rejected_quantity > 0 && !shopOrder.cancelled ? (
+                    <p>{t('checkout.complete.rejected', { count: line.rejected_quantity })}</p>
+                  ) : null}
                 </div>
                 <span className="font-semibold tabular-nums">
                   {formatNPR(line.line_total.amount_minor)}
@@ -146,9 +153,19 @@ export function ShopOrderBlock({
               <dt>{t('checkout.complete.delivery_fee')}</dt>
               <dd className="tabular-nums">{formatNPR(shopOrder.shipping_fee.amount_minor)}</dd>
             </div>
+            {shopOrder.not_supplied ? (
+              <div className="flex items-baseline justify-between gap-4">
+                <dt>{t('checkout.complete.not_supplied')}</dt>
+                <dd className="tabular-nums">{formatNPR(-shopOrder.not_supplied.amount_minor)}</dd>
+              </div>
+            ) : null}
             <div className="flex items-baseline justify-between gap-4 font-semibold">
               <dt>{t('checkout.complete.package_total')}</dt>
-              <dd className="tabular-nums">{formatNPR(shopOrder.total.amount_minor)}</dd>
+              <dd className="tabular-nums">
+                {formatNPR(
+                  shopOrder.total.amount_minor - (shopOrder.not_supplied?.amount_minor ?? 0)
+                )}
+              </dd>
             </div>
           </dl>
           {shopOrder.cod_amount ? (
@@ -180,10 +197,16 @@ export function OrderTotals({
   className,
 }: {
   order: Pick<ConfirmedOrder, 'district_name' | 'grand_total'> & {
-    shop_orders: Pick<ConfirmedShopOrder, 'cod_amount'>[]
+    shop_orders: Pick<ConfirmedShopOrder, 'cod_amount' | 'not_supplied'>[]
   }
   className?: string
 }) {
+  const cashDue = order.shop_orders.every((each) => each.cod_amount !== null)
+  // A unit the shop could not supply is not paid for (05 §3.6).
+  const total = order.shop_orders.reduce(
+    (sum, each) => sum - (each.not_supplied?.amount_minor ?? 0),
+    order.grand_total.amount_minor
+  )
   return (
     <div className={cn('mt-6 flex flex-col gap-2 rounded-lg border p-4', className)}>
       {order.district_name ? (
@@ -193,11 +216,9 @@ export function OrderTotals({
       ) : null}
       <p className="flex items-baseline justify-between gap-4 font-semibold">
         <span>
-          {order.shop_orders.every((each) => each.cod_amount !== null)
-            ? t('checkout.complete.grand_total_cod')
-            : t('checkout.complete.grand_total')}
+          {cashDue ? t('checkout.complete.grand_total_cod') : t('checkout.complete.grand_total')}
         </span>
-        <span className="text-lg tabular-nums">{formatNPR(order.grand_total.amount_minor)}</span>
+        <span className="text-lg tabular-nums">{formatNPR(total)}</span>
       </p>
     </div>
   )

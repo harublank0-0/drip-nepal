@@ -84,6 +84,8 @@ type CustomerShopOrder = {
   timeline: { type: string; at: string }[]
   can_cancel: boolean
   cancellation: 'ask_courier' | 'requested' | null
+  // What the units the shop could not supply took off the package's total; null when nothing.
+  not_supplied: Money | null
   shipping_fee: Money
   est_min_days: number
   est_max_days: number
@@ -243,6 +245,14 @@ function PackageCard({
             <span>{checkoutText('checkout.complete.delivery_fee')}</span>
             <span className="tabular-nums">{formatNPR(shopOrder.shipping_fee.amount_minor)}</span>
           </p>
+          {shopOrder.not_supplied ? (
+            <p className="flex items-baseline justify-between gap-4 text-sm">
+              <span>{checkoutText('checkout.complete.not_supplied')}</span>
+              <span className="tabular-nums">
+                {formatNPR(-shopOrder.not_supplied.amount_minor)}
+              </span>
+            </p>
+          ) : null}
           {cashDueOf(shopOrder) && !cancelled ? (
             <p className="text-sm font-medium">
               {t('orders.detail.cod', { amount: formatNPR(payment.amount_due.amount_minor) })}
@@ -306,7 +316,12 @@ export function CustomerOrderView({
 }) {
   const allSent = order.shop_orders.every((shopOrder) => !ENDED.has(shopOrder.status))
   // The whole total is still to pay in cash only while every package's part is; each says its own.
-  const cashDue = order.shop_orders.every(cashDueOf)
+  const cashDue = order.payment_method === 'cod' && allSent && order.shop_orders.every(cashDueOf)
+  // Without the units a shop could not supply (05 §3.6).
+  const total = order.shop_orders.reduce(
+    (sum, one) => sum - (one.not_supplied?.amount_minor ?? 0),
+    order.grand_total.amount_minor
+  )
   return (
     <div className="max-w-5xl">
       <Link route="account.orders" className="text-link underline text-sm underline-offset-4">
@@ -353,13 +368,9 @@ export function CustomerOrderView({
           <DeliveryAddress address={order.shipping_address} />
           <p className="flex flex-wrap items-baseline justify-between gap-x-4 rounded-lg border p-4 font-semibold">
             <span>
-              {order.payment_method === 'cod' && allSent && cashDue
-                ? t('orders.detail.grand_total_cod')
-                : t('orders.detail.grand_total')}
+              {cashDue ? t('orders.detail.grand_total_cod') : t('orders.detail.grand_total')}
             </span>
-            <span className="text-lg tabular-nums">
-              {formatNPR(order.grand_total.amount_minor)}
-            </span>
+            <span className="text-lg tabular-nums">{formatNPR(total)}</span>
           </p>
           <OrderHelp />
         </div>

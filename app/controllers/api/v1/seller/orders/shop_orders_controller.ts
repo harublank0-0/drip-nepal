@@ -34,6 +34,7 @@ import {
   FULFILLMENT_ITEM_MEMBERS,
   recordCodCollectionValidator,
   recordFulfillmentEventValidator,
+  REJECT_ITEM_MEMBERS,
   REJECT_SHOP_ORDER_MEMBERS,
   rejectShopOrderValidator,
 } from '#validators/seller/orders'
@@ -159,20 +160,21 @@ export default class ShopOrdersController {
     assertShopPermission(ctx.shop, 'shop.orders.process')
     assertShopGate(ctx.shop, 'orders_process')
     assertKnownMembers(ctx.request.body(), REJECT_SHOP_ORDER_MEMBERS)
+    assertKnownItemMembers(ctx.request.body(), 'items', REJECT_ITEM_MEMBERS)
     const input = await ctx.request.validateUsing(rejectShopOrderValidator)
-    if (input.scope === 'items') {
+    if (input.scope === 'items' && !input.items?.length) {
       throw new DomainError('VALIDATION_FAILED', {
         detail: 'Some fields need attention.',
         errors: [
           {
-            field: 'scope',
-            code: 'not_available',
-            message: 'Rejecting some items is not available yet. Reject the whole order.',
+            field: 'items',
+            code: 'required',
+            message: 'Say which items to reject, and how many units of each.',
           },
         ],
       })
     }
-    if (input.items !== undefined) {
+    if (input.scope === 'all' && input.items !== undefined) {
       throw new DomainError('VALIDATION_FAILED', {
         detail: 'Some fields need attention.',
         errors: [
@@ -184,10 +186,16 @@ export default class ShopOrdersController {
         ],
       })
     }
+    const items =
+      input.items?.map((item) => ({
+        orderItemId: item.order_item_id,
+        quantity: item.quantity,
+      })) ?? null
     const result = await rejectShopOrder(
       {
         shopId: ctx.shop.id,
         shopOrderNumber: String(ctx.params.shopOrderNumber),
+        items,
         reason: input.reason,
         note: input.note ?? null,
       },
@@ -196,6 +204,7 @@ export default class ShopOrdersController {
         // An omitted, null or blank note is one request (06 §7.2), so a retry replays either way.
         idempotency: idempotencyScope(ctx, 'rejectShopOrder', {
           scope: input.scope,
+          ...(input.items ? { items: input.items } : {}),
           reason: input.reason,
           note: input.note ?? null,
         }),
