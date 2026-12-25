@@ -31,6 +31,7 @@ import { LinePhoto } from '~/components/seller/line_photo'
 import { NEXT_STEP_LABEL } from '~/components/seller/next_step_label'
 import { OrderActionBar } from '~/components/seller/order_action_button'
 import { OrderComments, type OrderCommentsProp } from '~/components/seller/order_comments'
+import { PrintLabelButton } from '~/components/seller/parcel_label'
 import { ParcelProgress } from '~/components/seller/parcel_progress'
 import { OrderActionButtons, type OrderOutcome } from '~/components/seller/shop_order_actions'
 import {
@@ -97,7 +98,8 @@ import {
  *   any more: the section says nothing was shipped (`shownShipmentStatus`).
  * - The recipient: name, phone and address when the server sent them; otherwise
  *   the masked form and one sentence why: the role, for a member who never sees
- *   contact (`viewer`), else the window of 07 §5.2.
+ *   contact (`viewer`), else the window of 07 §5.2. Under it "Print label" (parcel_label.tsx),
+ *   while the parcel is with the shop.
  * - The history of this shop order's own events (none of the order's) at the foot of the
  *   shipment, closed on its last step; opened, oldest first, each a line, a time and who
  *   recorded it: a step the courier reported is told from one the shop entered.
@@ -491,7 +493,15 @@ function CallLink({ phone }: { phone: string }) {
   )
 }
 
-function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: boolean }) {
+function Recipient({
+  order,
+  shopName,
+  roleMasked,
+}: {
+  order: SellerShopOrder
+  shopName: string
+  roleMasked: boolean
+}) {
   const recipient = order.recipient
   return (
     <Section id="order-recipient" heading={t('seller.order.recipient_heading')}>
@@ -535,6 +545,7 @@ function Recipient({ order, roleMasked }: { order: SellerShopOrder; roleMasked: 
           )}
         </address>
       )}
+      <PrintLabelButton order={order} shopName={shopName} />
     </Section>
   )
 }
@@ -582,6 +593,7 @@ export function ShopOrderView({
   order,
   comments,
   shopSlug,
+  shopName,
   roleMasked,
   canProcess,
   courierSettings,
@@ -590,6 +602,7 @@ export function ShopOrderView({
   order: SellerShopOrder
   comments: OrderCommentsProp
   shopSlug: string
+  shopName: string
   // The member's role never sees contact (`viewer`): the masked form says so instead of the window.
   roleMasked: boolean
   // The caller has `shop.orders.process` and the shop's status opens the `orders_process` gate.
@@ -735,7 +748,7 @@ export function ShopOrderView({
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @4xl/order:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-6 @4xl/order:col-start-2 @4xl/order:row-start-1">
             <Items order={order} />
-            <Recipient order={order} roleMasked={roleMasked} />
+            <Recipient order={order} shopName={shopName} roleMasked={roleMasked} />
             {order.customer_note !== null && (
               <Section id="order-note" heading={t('seller.order.note_heading')}>
                 <p className="text-sm break-words whitespace-pre-wrap">{order.customer_note}</p>

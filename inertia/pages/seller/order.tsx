@@ -84,6 +84,7 @@ export default function SellerOrder({
         order={order}
         comments={comments}
         shopSlug={current.slug}
+        shopName={current.name}
         roleMasked={!can(current, 'shop.customer_contact.view')}
         canProcess={
           can(current, 'shop.orders.process') &&
