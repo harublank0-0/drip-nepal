@@ -110,11 +110,11 @@ test.group('T-UI-046 the storefront listing pages', () => {
     const shop = await activeShop()
     await listed(shop, { title: 'Heading tee', audience: [await valueId('audience', 'men')] })
     const men = await testBrowser().request('/men')
-    assert.match(await men.text(), /<h1[^>]*\bfont-display\b[^>]*\btext-5xl\b[^>]*>Men<\/h1>/)
+    assert.match(await men.text(), /<h1[^>]*\bfont-display\b[^>]*\btext-4xl\b[^>]*>Men<\/h1>/)
     const search = await testBrowser().request('/search')
     assert.match(
       await search.text(),
-      /<h1[^>]*\bfont-display\b[^>]*\btext-4xl\b[^>]*>Search products<\/h1>/
+      /<h1[^>]*\bfont-display\b[^>]*\btext-3xl\b[^>]*>Search products<\/h1>/
     )
   })
 

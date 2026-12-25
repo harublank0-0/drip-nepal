@@ -219,7 +219,7 @@ export function OrderTrackingView({
     <div className="mx-auto max-w-5xl py-4">
       <h1
         tabIndex={-1}
-        className="font-display mb-1 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+        className="font-display mb-1 text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-4xl"
       >
         {t('track.view.heading', { number: order.number })}
       </h1>

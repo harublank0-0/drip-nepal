@@ -329,7 +329,7 @@ export function CustomerOrderView({
       </Link>
       <h1
         tabIndex={-1}
-        className="font-display mt-4 mb-1 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+        className="font-display mt-4 mb-1 text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-4xl"
       >
         {t('orders.detail.heading', { number: order.number })}
       </h1>

@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import '@fontsource-variable/instrument-sans';
 @import '@fontsource-variable/noto-sans';
 @import '@fontsource-variable/antonio';
 /*
@@ -14,14 +15,15 @@
 
 @theme inline {
   /*
-   * Headings and body are Noto Sans (docs/08 §5.3), which also carries the
-   * Devanagari faces; Antonio, a condensed display face, sets the wordmark, the
-   * home's giant words, page titles and storefront section headings only
-   * (`font-display`). It has no Devanagari: such glyphs fall through to Noto Sans.
+   * Text and titles are Instrument Sans (docs/08 §5.3). It has no Devanagari: such glyphs fall
+   * through to Noto Sans, whose files load only when a page has them. `font-display` marks a
+   * customer page's titles and section headings. Antonio, a condensed face, is the brand's voice
+   * (`font-brand`): the wordmark and the home hero's words only.
    */
-  --font-heading: 'Noto Sans Variable', sans-serif;
-  --font-display: 'Antonio Variable', 'Noto Sans Variable', sans-serif;
-  --font-sans: 'Noto Sans Variable', sans-serif;
+  --font-heading: 'Instrument Sans Variable', 'Noto Sans Variable', sans-serif;
+  --font-display: 'Instrument Sans Variable', 'Noto Sans Variable', sans-serif;
+  --font-brand: 'Antonio Variable', 'Noto Sans Variable', sans-serif;
+  --font-sans: 'Instrument Sans Variable', 'Noto Sans Variable', sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -136,10 +138,10 @@
   --brand: oklch(0.53 0.207 22.3);
   --brand-foreground: oklch(1 0 0);
   --logo: oklch(0.53 0.207 22.3);
-  --footer: oklch(0.375 0.159 260.7);
+  --footer: oklch(0.215 0.07 262);
   --footer-foreground: oklch(1 0 0);
-  --footer-muted-foreground: oklch(0.829 0.049 266);
-  --footer-border: oklch(1 0 0 / 20%);
+  --footer-muted-foreground: oklch(0.78 0.035 264);
+  --footer-border: oklch(1 0 0 / 14%);
   --highlight: oklch(0.817 0.168 84);
   --highlight-foreground: oklch(0 0 0);
   --inverse: oklch(0 0 0);
@@ -155,7 +157,7 @@
   --chart-3: oklch(0.471 0.006 95);
   --chart-4: oklch(0.7 0.006 95);
   --chart-5: oklch(0.891 0.006 95);
-  --radius: 0.125rem;
+  --radius: 0.625rem;
   --sidebar: oklch(0.973 0.003 85);
   --sidebar-foreground: oklch(0 0 0);
   --sidebar-primary: var(--primary);
@@ -205,10 +207,10 @@
   --brand: oklch(0.672 0.23 23);
   --brand-foreground: oklch(0.182 0 0);
   --logo: oklch(0.571 0.222 20.1);
-  --footer: oklch(0.375 0.159 260.7);
+  --footer: oklch(0.215 0.07 262);
   --footer-foreground: oklch(1 0 0);
-  --footer-muted-foreground: oklch(0.829 0.049 266);
-  --footer-border: oklch(1 0 0 / 20%);
+  --footer-muted-foreground: oklch(0.78 0.035 264);
+  --footer-border: oklch(1 0 0 / 14%);
   --highlight: oklch(0.861 0.159 86.4);
   --highlight-foreground: oklch(0 0 0);
   --inverse: oklch(0 0 0);
@@ -318,7 +320,7 @@
  * (docs/08 §5.3 "Display", §6.2 Home).
  */
 @utility text-hero {
-  font-size: clamp(3.5rem, 8vw, 6.5rem);
+  font-size: clamp(3.25rem, 9vw, 8rem);
   line-height: 0.9;
   letter-spacing: -0.005em;
 }
@@ -348,39 +350,52 @@
 }
 
 /*
- * The home hero where a pointer hovers, from `md` (08 §6.2): black and white
- * photos with no call to action; the panel pointed at or focused widens, turns
- * to colour and shows it. `data-hero` is the pair of panels, `data-hero-panel`
- * each link. Elsewhere the photos are in colour and the call to action shows.
+ * The home hero where a pointer hovers, from `md` (08 §6.2): the panel pointed
+ * at or focused widens a little and its photo brightens. `data-hero` is the
+ * pair of panels, `data-hero-panel` each link. The call to action always shows.
  */
 @media (hover: hover) and (min-width: 48rem) {
   [data-hero-panel] {
     transition: flex-grow 0.6s cubic-bezier(0.2, 0, 0, 1);
   }
   [data-hero-photo] {
-    filter: grayscale(1) brightness(0.8);
+    filter: brightness(0.86);
     transition:
       transform 0.9s cubic-bezier(0.2, 0, 0, 1),
       filter 0.6s;
   }
-  [data-hero-cta] {
-    opacity: 0;
-    transform: translateY(0.5rem);
-    transition:
-      opacity 0.35s,
-      transform 0.35s;
-  }
   [data-hero-panel]:is(:hover, :focus-visible) {
-    flex-grow: 1.7;
+    flex-grow: 1.25;
   }
   [data-hero-panel]:is(:hover, :focus-visible) [data-hero-photo] {
     filter: none;
     transform: scale(1.02);
   }
-  [data-hero-panel]:is(:hover, :focus-visible) [data-hero-cta] {
-    opacity: 1;
-    transform: none;
+}
+
+/*
+ * The sign-in pages' brand panel (docs/08 §2.3): two thin circles that drift behind the words, and
+ * the card's entry. The reduced-motion rule at the end of this file stops both.
+ */
+@keyframes shape-drift {
+  50% {
+    transform: translate(1.5rem, 1rem) rotate(8deg);
   }
+}
+
+@utility animate-shape-drift {
+  animation: shape-drift 25s ease-in-out infinite;
+}
+
+@keyframes card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem);
+  }
+}
+
+@utility animate-card-rise {
+  animation: card-rise 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 @utility bottom-bar-safe {

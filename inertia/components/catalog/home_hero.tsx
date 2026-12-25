@@ -1,4 +1,5 @@
 import { Link } from '@adonisjs/inertia/react'
+import { ArrowRightIcon } from 'lucide-react'
 import { navigationEntry } from '@shared/catalog/navigation'
 import { t } from '~/lib/i18n'
 
@@ -10,17 +11,17 @@ import { t } from '~/lib/i18n'
  * light, not a product. The link's name is its call to action ("Shop men"); the
  * photo is decoration (`alt=""`) and the word is display type, `aria-hidden`.
  *
- * - Layout: stacked on a phone; side by side from `md`, the window less the
- *   notice bar high. They run to the window's edges: the section undoes the
+ * - Layout: side by side at every width, so on a phone both choices and the
+ *   top of the page below fit one screen; from `md` the window less the notice
+ *   bar high. They run to the window's edges: the section undoes the
  *   layout's gutters and the `main` padding above it. Each photo's focus keeps
  *   the face clear of the header above and the word below.
- * - Where a pointer hovers from `md` (`app.css`, `data-hero*`), the photos are
- *   black and white and the call to action hidden; the panel pointed at or
- *   focused widens, turns to colour and shows it. Without hover they are in
- *   colour with the call to action shown.
+ * - The photos are in colour and the calls to action always shown. Where a
+ *   pointer hovers from `md` (`app.css`, `data-hero*`), the panel pointed at or
+ *   focused widens a little and its photo brightens.
  * - The men's photo is the page's LCP element, so it alone has high priority;
- *   the women's is eager, since it shows beside it from `md`. `sizes` allows
- *   for the widened panel.
+ *   the women's is eager, since it shows beside it. `sizes` allows for the
+ *   widened panel, and on a phone for a photo scaled to the panel's height.
  * - The darkened lower half holds the white word and button readable (SC 1.4.3).
  * - A keyboard focus draws a two-tone frame inside the panel (white, with a
  *   black outline around it), because a single colour would vanish on a
@@ -40,20 +41,20 @@ export function HomeHero() {
     <section
       aria-label={t('storefront.home.hero_label')}
       data-hero
-      className="-mx-4 -mt-2 flex flex-col md:-mx-6 md:flex-row lg:-mx-8"
+      className="-mx-4 -mt-2 flex md:-mx-6 lg:-mx-8"
     >
       {PANELS.map((panel, index) => (
         <Link
           key={panel.href}
           href={panel.href}
           data-hero-panel
-          className="bg-inverse text-inverse-foreground group relative flex h-[75svh] min-h-[min(28rem,100svh)] flex-col items-center justify-end overflow-hidden px-4 pb-[9svh] outline-hidden md:h-[calc(100svh-2.25rem)] md:min-h-0 md:flex-1"
+          className="bg-inverse text-inverse-foreground group relative flex h-[74svh] max-h-[44rem] min-h-[min(26rem,100svh)] min-w-0 flex-1 flex-col items-center justify-end overflow-hidden px-2 pb-8 outline-hidden md:h-[calc(100svh-2.25rem)] md:max-h-[60rem] md:pb-[8svh]"
         >
           <img
             data-hero-photo
             src={photo(panel.audience, 1200)}
             srcSet={WIDTHS.map((width) => `${photo(panel.audience, width)} ${width}w`).join(', ')}
-            sizes="(min-width: 768px) 63vw, 100vw"
+            sizes="(min-width: 768px) 63vw, 50vh"
             alt=""
             loading="eager"
             fetchPriority={index === 0 ? 'high' : undefined}
@@ -66,7 +67,7 @@ export function HomeHero() {
           />
           <span
             aria-hidden="true"
-            className="text-hero font-display relative block overflow-hidden pt-[0.04em] pb-[0.08em] font-bold uppercase"
+            className="text-hero font-brand relative block overflow-hidden pt-[0.04em] pb-[0.08em] font-bold uppercase"
           >
             <span
               className={
@@ -80,9 +81,10 @@ export function HomeHero() {
           </span>
           <span
             data-hero-cta
-            className="border-inverse-foreground relative mt-4 border px-8 py-3 text-xs font-semibold tracking-[0.14em] uppercase"
+            className="bg-inverse-foreground text-inverse relative mt-4 inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold whitespace-nowrap md:mt-5 md:px-7"
           >
             {calls[panel.audience]}
+            <ArrowRightIcon aria-hidden="true" className="hidden size-4 sm:block" />
           </span>
           <span
             aria-hidden="true"

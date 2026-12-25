@@ -7,8 +7,9 @@ import { test } from '@japa/runner'
  * sort, filter and chip controls are 44 px high on a phone; the product page's
  * waiting "Add to cart" is a muted fill, not half opacity, so its words stay
  * readable; the account pages line up under their header and mark the current
- * section by weight and a line, not by colour alone; the sign-in pages are
- * white with no card shadow and carry the wordmark. Comments are removed
+ * section by weight and a line, not by colour alone; the sign-in pages
+ * show the brand's panel to customers and not to staff, raise the form's card
+ * only from `sm`, and carry the wordmark. Comments are removed
  * before the source is read.
  */
 const inertia = fileURLToPath(new URL('../../../inertia/', import.meta.url))
@@ -61,9 +62,15 @@ test('T-UI-058: the account header lines up and the current section is marked', 
   assert.match(nav, /const ITEM =\s*'[^']*\bborder-transparent\b[^']*\blg:border-l-2\b/)
 })
 
-test('T-UI-058: the sign-in pages are white, flat and carry the wordmark', ({ assert }) => {
+test('T-UI-058: the sign-in pages have the brand panel, a raised card and the wordmark', ({
+  assert,
+}) => {
   const layout = read('layouts/auth_layout.tsx')
-  assert.notMatch(layout, /bg-muted|shadow/)
+  assert.match(layout, /const panel = component !== 'auth\/mfa'/)
+  assert.match(layout, /\{panel \? <BrandPanel /)
+  // On a phone the form is on the page itself: every card style waits for `sm`.
+  const card = classesOf('layouts/auth_layout.tsx', 'sm:shadow-xl')
+  assert.isTrue(card.every((name) => name.startsWith('sm:')))
 
   const header = read('components/common/site_header.tsx')
   assert.match(header, /<Wordmark /)

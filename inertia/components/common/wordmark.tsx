@@ -24,7 +24,7 @@ export function Wordmark({
 }) {
   const [first, ...rest] = words()
   return (
-    <span aria-hidden="true" className={`font-display uppercase ${className}`}>
+    <span aria-hidden="true" className={`font-brand uppercase ${className}`}>
       <span className="font-bold">{first}</span>
       <span className={secondClassName}>{rest.join('')}</span>
     </span>
@@ -36,7 +36,7 @@ export function Wordmark({
 export function Monogram({ className = '' }: { className?: string }) {
   const [first, ...rest] = words()
   return (
-    <span aria-hidden="true" className={`font-display uppercase ${className}`}>
+    <span aria-hidden="true" className={`font-brand uppercase ${className}`}>
       <span className="font-bold">{first[0]}</span>
       <span className={ON_PAGE}>{rest.map((word) => word[0]).join('')}</span>
     </span>

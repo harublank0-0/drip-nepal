@@ -71,6 +71,9 @@ importers:
       '@fontsource-variable/antonio':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource-variable/instrument-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/noto-sans':
         specifier: ^5.2.10
         version: 5.2.10
@@ -1725,6 +1728,12 @@ packages:
     resolution:
       {
         integrity: sha512-mTM1J/Eo/TCk3meNsyAwYdaM3YVX4J3XrKrXHPsAUEcB3QUgAcwRyX+SYjJtJUpz+WVMkHjKC7HUDOblZxGwmQ==,
+      }
+
+  '@fontsource-variable/instrument-sans@5.3.1':
+    resolution:
+      {
+        integrity: sha512-wzGCv+XcXpLmEGHols6perKNHgP9yzf4Qvrr2Q7z10wb2SxAHmYJDsVzXSGhBrabKMalfFHBC0zOIL6MiGkK9A==,
       }
 
   '@fontsource-variable/noto-sans@5.2.10':
@@ -11657,6 +11666,8 @@ snapshots:
   '@floating-ui/utils@0.2.11': {}
 
   '@fontsource-variable/antonio@5.3.1': {}
+
+  '@fontsource-variable/instrument-sans@5.3.1': {}
 
   '@fontsource-variable/noto-sans@5.2.10': {}
 

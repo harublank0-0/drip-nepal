@@ -73,7 +73,7 @@ export function StorePage({
     <div className="mx-auto max-w-7xl pt-2 pb-4">
       <header className="mb-6 md:mb-10">
         {shown ? (
-          <div className="bg-surface-media -mx-4 -mt-4 aspect-[3/1] overflow-hidden md:mx-0 md:mt-0 md:aspect-[5/1] md:rounded-sm">
+          <div className="bg-surface-media -mx-4 -mt-4 aspect-[3/1] overflow-hidden md:mx-0 md:mt-0 md:aspect-[5/1] md:rounded-2xl">
             <img
               src={shown.src}
               srcSet={shown.srcset}
@@ -95,13 +95,13 @@ export function StorePage({
               width={96}
               height={96}
               decoding="async"
-              className="bg-surface-media size-16 shrink-0 rounded-sm border object-cover md:size-24"
+              className="bg-surface-media size-16 shrink-0 rounded-xl border object-cover md:size-24"
             />
           ) : null}
           <div className="min-w-0 flex-1">
             <h1
               tabIndex={-1}
-              className="font-display text-4xl leading-none font-semibold break-words outline-none md:text-7xl"
+              className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-5xl"
             >
               {store.name}
             </h1>
@@ -131,7 +131,7 @@ export function StorePage({
         <h2
           id={PRODUCTS_ID}
           tabIndex={-1}
-          className="font-display mb-2 text-2xl leading-tight font-semibold outline-none md:mb-3 md:text-4xl"
+          className="font-display mb-2 text-2xl leading-tight font-semibold tracking-tight outline-none md:mb-3 md:text-3xl"
         >
           {t('storefront.store.products_heading')}
         </h2>
@@ -205,7 +205,10 @@ export function StorePage({
       </div>
 
       <section aria-labelledby="store-service" className="mt-16 max-w-3xl">
-        <h2 id="store-service" className="font-display mb-3 text-3xl leading-tight font-semibold">
+        <h2
+          id="store-service"
+          className="font-display mb-3 text-2xl leading-tight font-semibold tracking-tight"
+        >
           {t('storefront.store.service_heading')}
         </h2>
         <ServiceSummary delivery={store.delivery} returnPolicy={store.return_policy} />
