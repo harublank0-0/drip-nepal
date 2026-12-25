@@ -2,7 +2,7 @@ import { test } from '@japa/runner'
 import { passwordStrength } from '#shared/ui/password_strength'
 
 /*
- * T-UI-113 (docs/08 §2.3, note 216): the meter under the sign-up form's password. It is advice, so
+ * T-UI-113 (docs/08 §3.1): the meter under the sign-up form's password. It is advice, so
  * what matters is that it never praises a password the server refuses, and never prefers symbols to
  * length (docs/07 §3.7).
  */

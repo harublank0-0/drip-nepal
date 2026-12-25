@@ -8,7 +8,7 @@ import { cn } from '~/lib/utils'
  * announced as the user types, because the field's own help and rule say what is needed.
  */
 const LEVELS = [1, 2, 3, 4] as const
-const FILL = { 1: 'bg-destructive', 2: 'bg-warning', 3: 'bg-highlight', 4: 'bg-success' } as const
+const FILL = { 1: 'bg-destructive', 2: 'bg-warning', 3: 'bg-success/60', 4: 'bg-success' } as const
 
 export function PasswordMeter({ password }: { password: string }) {
   const strength = passwordStrength(password)

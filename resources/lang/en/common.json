@@ -29,6 +29,7 @@
   "footer.copyright": "© {brand}",
   "notice.cod": "Cash on delivery. No card needed.",
   "notice.label": "About buying here",
+  "form.email_placeholder": "you@example.com",
   "form.show_password": "Show password",
   "form.hide_password": "Hide password",
   "form.nepal_country_code": "+977",

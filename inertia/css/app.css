@@ -374,17 +374,17 @@
 }
 
 /*
- * The sign-in pages' brand panel (docs/08 §2.3): two thin circles that drift behind the words, and
+ * The sign-in pages' brand panel (docs/08 §2.3): two thin circles that settle behind the words, once, and
  * the card's entry. The reduced-motion rule at the end of this file stops both.
  */
 @keyframes shape-drift {
-  50% {
-    transform: translate(1.5rem, 1rem) rotate(8deg);
+  from {
+    transform: translate(1.5rem, 1rem);
   }
 }
 
 @utility animate-shape-drift {
-  animation: shape-drift 25s ease-in-out infinite;
+  animation: shape-drift 5s ease-out both;
 }
 
 @keyframes card-rise {

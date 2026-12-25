@@ -69,8 +69,9 @@ test('T-UI-058: the sign-in pages have the brand panel, a raised card and the wo
   assert.match(layout, /const panel = component !== 'auth\/mfa'/)
   assert.match(layout, /\{panel \? <BrandPanel /)
   // On a phone the form is on the page itself: every card style waits for `sm`.
-  const card = classesOf('layouts/auth_layout.tsx', 'sm:shadow-xl')
-  assert.isTrue(card.every((name) => name.startsWith('sm:')))
+  const card = layout.match(/key=\{component\}\s*className=\{cn\(([\s\S]*?)\)\}/)?.[1] ?? ''
+  assert.match(card, /\bsm:shadow-xl\b/)
+  assert.notMatch(card, /(?<=['\s])(?:bg-|border|shadow|rounded|p-)/)
 
   const header = read('components/common/site_header.tsx')
   assert.match(header, /<Wordmark /)

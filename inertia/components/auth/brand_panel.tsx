@@ -4,9 +4,9 @@ import { Wordmark } from '~/components/common/wordmark'
 
 /*
  * The brand's panel beside the sign-in forms from `lg` (docs/08 §2.3): the
- * wordmark, a line for someone who comes back (`returning`, on `/login`) or
+ * wordmark, a line for someone who comes back (`returning`) or
  * for someone new, and three facts about an account here. A faint wash of the
- * brand's crimson with two thin circles that drift behind it, decoration only.
+ * brand's crimson with two thin circles that settle behind it, decoration only.
  * It is not a heading: the page's `<h1>` is the form's.
  */
 export function BrandPanel({ returning }: { returning: boolean }) {

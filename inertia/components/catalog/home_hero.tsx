@@ -54,7 +54,7 @@ export function HomeHero() {
             data-hero-photo
             src={photo(panel.audience, 1200)}
             srcSet={WIDTHS.map((width) => `${photo(panel.audience, width)} ${width}w`).join(', ')}
-            sizes="(min-width: 768px) 63vw, 50vh"
+            sizes="(min-width: 768px) 56vw, max(50vw, 50vh)"
             alt=""
             loading="eager"
             fetchPriority={index === 0 ? 'high' : undefined}
@@ -79,10 +79,7 @@ export function HomeHero() {
               {navigationEntry(panel.href)?.title}
             </span>
           </span>
-          <span
-            data-hero-cta
-            className="bg-inverse-foreground text-inverse relative mt-4 inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold whitespace-nowrap md:mt-5 md:px-7"
-          >
+          <span className="bg-inverse-foreground text-inverse relative mt-4 inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold whitespace-nowrap md:mt-5 md:px-7">
             {calls[panel.audience]}
             <ArrowRightIcon aria-hidden="true" className="hidden size-4 sm:block" />
           </span>

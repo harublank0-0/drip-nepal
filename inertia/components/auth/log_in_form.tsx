@@ -228,7 +228,7 @@ export function LogInForm({
             type="email"
             label={t('auth.login.email')}
             autoComplete="email"
-            placeholder={t('auth.login.email_placeholder')}
+            placeholder={t('common.form.email_placeholder')}
             value={field.state.value}
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}

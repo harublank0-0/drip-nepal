@@ -23,13 +23,16 @@ import { cn } from '~/lib/utils'
  * footer's legal links open in a new tab here, as the form's do, so
  * reading them never discards what the user typed.
  */
+// Pages of someone who has an account already: the panel welcomes them back.
+const RETURNING = ['auth/login', 'auth/forgot_password', 'auth/reset_password']
+
 export default function AuthLayout({ children }: { children: ReactNode }) {
   const { component } = usePage()
   const panel = component !== 'auth/mfa'
   return (
     <div className="flex min-h-svh">
       <SkipLink href="#main">{t('common.layout.skip_main')}</SkipLink>
-      {panel ? <BrandPanel returning={component === 'auth/login'} /> : null}
+      {panel ? <BrandPanel returning={RETURNING.includes(component)} /> : null}
       <div className="flex min-w-0 flex-1 flex-col">
         <SiteHeader backToShop brandClassName={panel ? 'lg:hidden' : undefined} />
         <main
