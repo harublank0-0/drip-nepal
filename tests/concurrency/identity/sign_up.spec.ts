@@ -24,7 +24,7 @@ import { useJobBoss } from '#tests/support/jobs'
  * Sign-up and email verification where real commits matter (docs/10 §3.3;
  * M1 part 2a). The actions are called directly; every call commits on its
  * own pool connection, and the limiter store commits on its own.
- * - T-IAM-001: the sixth sign-up from one client network in an hour gets
+ * - T-IAM-001: the 31st sign-up from one client network in an hour gets
  *   429 `RATE_LIMITED` without hashing and writes nothing (`signup_ip`).
  * - T-IAM-002: the fourth resend of one user in an hour gets 429 and queues
  *   nothing (`verify_resend`).
@@ -94,17 +94,17 @@ test.group('T-IAM-001 and T-IAM-002 the sign-up limiters', (group) => {
   })
   group.each.setup(() => cleanUp)
 
-  test('T-IAM-001 the sixth sign-up from one client network in an hour gets 429 without a hash and writes nothing [AC-FR-IAM-001-3, AC-J04-02]', async ({
+  test('T-IAM-001 the 31st sign-up from one client network in an hour gets 429 without a hash and writes nothing [AC-FR-IAM-001-3, AC-J04-02]', async ({
     assert,
   }) => {
     const ip = randomIPv4()
     try {
-      for (let n = 0; n < 5; n++) {
+      for (let n = 0; n < 30; n++) {
         await signUp(command(newEmail(`limit-${n}`)), context(ip))
       }
-      const sixth = newEmail('limit-6')
+      const refused = newEmail('limit-31')
       const { result: error, calls } = await countingHashes(() =>
-        refusal(() => signUp(command(sixth), context(ip)))
+        refusal(() => signUp(command(refused), context(ip)))
       )
       assert.instanceOf(error, limiterErrors.E_TOO_MANY_REQUESTS)
       assert.equal(calls, 0, 'a blocked network costs no hash')
@@ -113,7 +113,7 @@ test.group('T-IAM-001 and T-IAM-002 the sign-up limiters', (group) => {
       assert.equal(problem.code, 'RATE_LIMITED')
       assert.isAbove(problem.retry_after_seconds!, 0)
       assert.isAtMost(problem.retry_after_seconds!, 3600)
-      assert.isNull(await db.from('users').where('email', sixth).first())
+      assert.isNull(await db.from('users').where('email', refused).first())
     } finally {
       await forgetSignUp(ip)
     }

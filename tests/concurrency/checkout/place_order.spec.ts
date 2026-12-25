@@ -666,7 +666,7 @@ test.group(
         const stock = await stockOf(variantId)
         assert.equal(stock.reserved, CAP)
       } finally {
-        await setSetting('guest_orders_per_network_hour', 5)
+        await setSetting('guest_orders_per_network_hour', 30)
         await forgetKeys('guest_orders', net)
         await forgetKeys('place_order_guest', net)
         await forgetKeys('cart_guest_ip', net)

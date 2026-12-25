@@ -546,6 +546,16 @@ const toLine = (row: LineRow): OrderEmailLine => ({
   lineTotalMinor: Number(row.line_total_minor),
 })
 
+// What the courier collects for the shop order `so`: its total less the units rejected (05 §3.6).
+const COD_AMOUNT_SQL = `(SELECT cp.amount_minor FROM payments AS cp
+  WHERE cp.shop_order_id = so.id AND cp.method = 'cod')`
+const COD_AMOUNT_COLUMN_SQL = `${COD_AMOUNT_SQL} AS cod_amount_minor`
+
+// The total an order list shows for `so`, as `notSuppliedJson` and the page work it out: an order
+// that ended keeps its total as placed.
+const TOTAL_NOW_SQL = `(CASE WHEN so.status IN ('rejected', 'cancelled') THEN so.total_minor
+  ELSE COALESCE(${COD_AMOUNT_SQL}, so.total_minor) END)`
+
 // What the units the shop rejected take off the line, `A(rejected)` of docs/05 §3.2.
 const rejectedMinor = (row: LineRow) =>
   amountOfUnits(
@@ -1063,10 +1073,16 @@ export async function trackedOrder(
  * `orders_customer_list_idx`, one cursor page at a time (06 §6.2): `seek` is the
  * last row's `placed_at` (RFC 3339 UTC with microseconds, `sort_key`) and ID.
  * Each order carries its number, time, derived status (05 §6.2), grand total and
- * its shop orders' numbers and statuses, in the order of their positions; nothing
- * of the address, the lines or the account.
+ * its shop orders' numbers and statuses, in the order of their positions, with each one's total
+ * as placed and what its COD payment asks for, from which the list says what a rejection of some
+ * items took off (05 §3.6); nothing of the address, the lines or the account.
  */
-export type MyOrderShopOrder = { number: string; status: ShopOrderStatus }
+export type MyOrderShopOrder = {
+  number: string
+  status: ShopOrderStatus
+  totalMinor: number
+  cod: { amountMinor: number } | null
+}
 
 export type MyOrder = {
   number: string
@@ -1111,17 +1127,24 @@ export async function myOrders(
   }[] = await query
   const page = rows.slice(0, filters.limit)
   const last = rows.length > filters.limit ? rows[filters.limit - 1] : null
-  const shopOrders: { order_id: string; number: string; status: ShopOrderStatus }[] =
+  const shopOrders: {
+    order_id: string
+    number: string
+    status: ShopOrderStatus
+    total_minor: string | number
+    cod_amount_minor: string | number | null
+  }[] =
     page.length === 0
       ? []
       : await client
-          .from('shop_orders')
+          .from('shop_orders as so')
           .whereIn(
-            'order_id',
+            'so.order_id',
             page.map((row) => row.id)
           )
-          .orderByRaw('length(number), number')
-          .select('order_id', 'number', 'status')
+          .orderByRaw('length(so.number), so.number')
+          .select('so.order_id', 'so.number', 'so.status', 'so.total_minor')
+          .select(db.raw(COD_AMOUNT_COLUMN_SQL))
   return {
     items: page.map((row) => ({
       number: row.number,
@@ -1130,7 +1153,15 @@ export async function myOrders(
       grandTotalMinor: Number(row.grand_total_minor),
       shopOrders: shopOrders
         .filter((shopOrder) => shopOrder.order_id === row.id)
-        .map((shopOrder) => ({ number: shopOrder.number, status: shopOrder.status })),
+        .map((shopOrder) => ({
+          number: shopOrder.number,
+          status: shopOrder.status,
+          totalMinor: Number(shopOrder.total_minor),
+          cod:
+            shopOrder.cod_amount_minor === null
+              ? null
+              : { amountMinor: Number(shopOrder.cod_amount_minor) },
+        })),
     })),
     last: last ? { key: last.sort_key, id: last.id } : null,
   }
@@ -1588,7 +1619,8 @@ export async function shopOrderEmail(
  * - `created_desc` and `created_asc`, by `(created_at, id)`, the order of
  *   `shop_orders_seller_list_idx` (with `status`) and `shop_orders_seller_all_idx`
  *   (without);
- * - `total_desc` and `total_asc`, by `(total_minor, id)`, the total as placed;
+ * - `total_desc` and `total_asc`, by `(TOTAL_NOW_SQL, id)`, the total the row shows: as placed, less
+ *   the units rejected, unless the order ended;
  * - `due_asc` and `due_desc`, the new-orders tab (`status = 'awaiting_acceptance'` only,
  *   which the caller checks), by `(acceptance_due_at, id)`; it reads the `(shop_id,
  *   status)` prefix of the partial index and sorts in memory (04a §11.2).
@@ -1612,7 +1644,7 @@ export async function shopOrderEmail(
  *
  * Each row carries what the queue shows and nothing else: the numbers, status,
  * placement time, deadline, flag, the units ordered less those rejected (`leadItemsOf`), the
- * total as placed, the COD payment's method and status, the live shipment's status
+ * total as placed, the COD payment's method, status and amount, the live shipment's status
  * (the newest that is not `cancelled`; null before acceptance), and the snapshot
  * members `recipient_masked` is made from: the name's ciphertext, of which the
  * seller's order transformer prints only the initial (07 §5.5), the district's
@@ -1653,7 +1685,7 @@ const channelSql = (is: 'IS NULL' | '= ?') =>
   `EXISTS (SELECT 1 FROM orders AS co WHERE co.id = so.order_id AND co.purchase_channel ${is})`
 
 const CREATED = sortedTime('so.created_at', 'so.id')
-const TOTAL = sortedColumn('so.total_minor', 'so.id', 'bigint', 'so.total_minor::text')
+const TOTAL = sortedColumn(TOTAL_NOW_SQL, 'so.id', 'bigint', `${TOTAL_NOW_SQL}::text`)
 const DUE = sortedTime('so.acceptance_due_at', 'so.id')
 
 const SHOP_ORDER_SORTED: Record<ShopOrderSort, ListOrder> = {
@@ -1676,7 +1708,7 @@ export type ShopOrderListItem = {
   // The order's first line, by which the shop knows it at a glance.
   leadItem: LeadItem
   totalMinor: number
-  payment: { method: string; status: string }
+  payment: { method: string; status: string; amountMinor: number }
   shipmentStatus: string | null
   recipient: RecipientMaskSource
 }
@@ -1802,14 +1834,19 @@ async function shopOrderItems(
           .select('shop_order_id', 'status')
   // Ascending, so a later row replaces an earlier one: the newest live shipment is the one shown.
   const shipmentStatus = new Map(shipments.map((row) => [row.shop_order_id, row.status]))
-  const payments: { shop_order_id: string; method: string; status: string }[] =
+  const payments: {
+    shop_order_id: string
+    method: string
+    status: string
+    amount_minor: string | number
+  }[] =
     ids.length === 0
       ? []
       : await client
           .from('payments')
           .whereIn('shop_order_id', ids)
           .where('method', 'cod')
-          .select('shop_order_id', 'method', 'status')
+          .select('shop_order_id', 'method', 'status', 'amount_minor')
   const goods = await shopOrderGoods(client, ids)
 
   return page.map((row) => {
@@ -1827,7 +1864,11 @@ async function shopOrderItems(
       itemCount: items.itemCount,
       leadItem: items.leadItem,
       totalMinor: Number(row.total_minor),
-      payment: { method: payment.method, status: payment.status },
+      payment: {
+        method: payment.method,
+        status: payment.status,
+        amountMinor: Number(payment.amount_minor),
+      },
       shipmentStatus: shipmentStatus.get(row.id) ?? null,
       recipient: recipientMaskSource(row),
     }

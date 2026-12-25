@@ -64,7 +64,8 @@ export const RATE_LIMITS = {
   // password's points back, so this bounds the hashes and audit rows of repeated starts.
   totp_start: { prefix: 'totp_start:user', requests: 5, duration: '1 hour' },
   // signUp, per client network; charged on every valid request, known email or not (RF-38).
-  signup_ip: { prefix: 'signup:ip', requests: 5, duration: '1 hour' },
+  // Mobile carriers put many phones behind one address (product owner, 2026-12-25).
+  signup_ip: { prefix: 'signup:ip', requests: 30, duration: '1 hour' },
   // resendEmailVerification, per user (AC-FR-IAM-002-3).
   verify_resend: { prefix: 'verify:user', requests: 3, duration: '1 hour' },
   // requestPasswordReset, per email and per client network; charged on every valid
@@ -104,7 +105,7 @@ export const RATE_LIMITS = {
   // The guest orders one client network places, counted when placed (06 §9.1, A-60; R1-S part
   // 4f-ii). `requests` is the default of the setting `guest_orders_per_network_hour`, which the
   // caller passes to `rateLimiter` as it reads it.
-  guest_orders: { prefix: 'checkout:guest_orders_ip', requests: 5, duration: '1 hour' },
+  guest_orders: { prefix: 'checkout:guest_orders_ip', requests: 30, duration: '1 hour' },
   // lookupOrder, per client network, on every call before the body is checked or anything is read
   // (06 §9.1; R1-S part 5a): bounds the guesses one network can make across all numbers.
   order_lookup: {

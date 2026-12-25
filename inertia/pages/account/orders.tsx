@@ -2,6 +2,7 @@ import { Head, usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { formatDateTime } from '@shared/format/date'
 import { formatNPR } from '@shared/format/money'
+import { listedTotalMinor } from '@shared/ui/listed_total'
 import type { InertiaProps } from '~/types'
 import { orderStatusLabel, t, type OrderStatus } from '~/lib/orders_text'
 import { Button } from '~/components/ui/button'
@@ -19,8 +20,8 @@ import { TOUCH_BUTTON } from '~/lib/forms'
  *   `useHeadingFocus`, 08 §9.1).
  * - One card for each order: its number, a link to its page, as the card's
  *   heading; then when it was placed (Kathmandu time, `formatDateTime`), its
- *   status in words, its total and how many packages it has. Nothing is worked
- *   out here.
+ *   status in words, its total less what a shop could not supply
+ *   (`listedTotalMinor`) and how many packages it has.
  * - No order: "You haven't ordered anything yet" and a link to the shop (02 J-07
  *   "Empty" row).
  * - Cursors go forward only (08 §7.2), as on the seller lists: "Older orders"
@@ -32,6 +33,7 @@ type OrderListItem = {
   placed_at: string
   status: OrderStatus
   grand_total: { amount_minor: number; currency: string }
+  not_supplied: { amount_minor: number; currency: string } | null
   shop_order_count: number
   shop_orders: { number: string; status: string }[]
 }
@@ -60,7 +62,9 @@ function OrderCard({ order }: { order: OrderListItem }) {
         <dt className="text-muted-foreground">{t('orders.list.status')}</dt>
         <dd>{orderStatusLabel(order.status)}</dd>
         <dt className="text-muted-foreground">{t('orders.list.total')}</dt>
-        <dd className="tabular-nums">{formatNPR(order.grand_total.amount_minor)}</dd>
+        <dd className="tabular-nums">
+          {formatNPR(listedTotalMinor(order.grand_total, order.not_supplied))}
+        </dd>
         <dt className="text-muted-foreground">{t('orders.list.packages')}</dt>
         <dd>{t('orders.list.package_count', { count: order.shop_order_count })}</dd>
       </dl>

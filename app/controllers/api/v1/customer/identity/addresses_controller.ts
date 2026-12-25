@@ -54,7 +54,7 @@ export default class AddressesController {
     closedQuery(ctx, [])
     assertKnownMembers(ctx.request.body(), ADDRESS_MEMBERS)
     assertKnownObjectMembers(ctx.request.body(), 'location', LOCATION_PIN_MEMBERS)
-    assertNotNull(ctx.request.body(), ['is_default'])
+    assertNotNull(ctx.request.body(), ['recipient_phone', 'is_default'])
     const input = await ctx.request.validateUsing(createAddressValidator)
     const user = ctx.auth.getUserOrFail()
     const id = await createAddress(user.id, {

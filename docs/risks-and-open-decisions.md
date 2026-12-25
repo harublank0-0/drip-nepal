@@ -245,6 +245,17 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-25 by product owner: how many sign-ups and guest orders one network may make
+Ruling: 30 an hour each, instead of 5. The first is `signup_ip`, the second the default of the
+        setting `guest_orders_per_network_hour` (A-60), whose range stays 1 to 50.
+Evidence: The whole-code review of 2026-12-25: many people can share one address, on mobile
+          networks and in offices, so the sixth buyer of an hour could be refused. The limits on
+          one phone number, one account and one minute stay.
+Built as: A database that was seeded before keeps 5 guest orders until an admin changes the setting.
+Affected: 00 A-60; 01 AC-FR-IAM-001-3 and AC-FR-CHK-007-5; 02 AC-J04-02; 04a §15.1; 06 §9.1; 10 §6.
+```
+
+```text
 Not an OD — Decided 2026-12-24 by product owner: the vendor workspace, and what counts as a sale
 Ruling: (1) After the stores of their own, the seller area becomes a daily workspace: Today,
         orders, delivery, stock, reports. (2) One calculation serves the dashboard, the reports
@@ -1338,7 +1349,8 @@ Ruling: For the per-phone COD limit of A-60, an order counts as open while one o
         during the return window; guest and signed-in orders with the same Nepal mobile
         number count together through `orders.contact_phone_hash`. The account count of
         AC-FR-CHK-007-2 still counts an order until each of its shop orders is terminal. The
-        network cap of A-60 is the setting `guest_orders_per_network_hour` (proposed), 5.
+        network cap of A-60 is the setting `guest_orders_per_network_hour` (proposed), 5 (30 since
+        2026-12-25).
 Evidence: 12 §9 part 4 named this design point with the recommendation; on 2026-11-29 the
           product owner asked to start part 4 with the recommendations. The other design
           points of part 4 are recorded with the sub-parts that build them.
@@ -2539,3 +2551,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 102. **Four questions of the engineering audit decided (2026-12-24).** §2.3 logs the product owner's rulings on the terms kept with an order, archiving a draft, an account's open COD orders and the first emails of an order that has ended.
 103. **Stores of their own (2026-12-24).** §2.3 logs the product owner's decision that every shop sells from its own link and chooses apart from that whether the marketplace lists it ([01 FR-SHOP-016](01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed).
 104. **The vendor workspace (2026-12-24).** §2.3 logs the product owner's decision on the seller's daily workspace, on what counts as a sale, and on the low-stock flag before the launch ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace), proposed).
+105. **Sign-ups and guest orders of one network (2026-12-25, whole-code review).** §2.3 logs the product owner's choice of 30 an hour for each.

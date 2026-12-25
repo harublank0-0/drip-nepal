@@ -78,24 +78,42 @@ test.group('T-CHK-018 the checkout page and the cart', () => {
 
 test.group('T-CHK-018 the account prop', () => {
   test('T-CHK-018 an active account with a number is verified and has a phone', ({ assert }) => {
-    assert.deepEqual(checkoutAccountJson({ status: 'active', phoneLast4: '4567' }), {
-      email_verified: true,
-      has_phone: true,
-    })
+    assert.deepEqual(
+      checkoutAccountJson({ status: 'active', fullName: 'Sita Shrestha', phoneLast4: '4567' }),
+      {
+        email_verified: true,
+        has_phone: true,
+        full_name: 'Sita Shrestha',
+        phone_last4: '4567',
+      }
+    )
   })
 
   test('T-CHK-018 a pending_verification account is not verified', ({ assert }) => {
-    assert.deepEqual(checkoutAccountJson({ status: 'pending_verification', phoneLast4: '4567' }), {
-      email_verified: false,
-      has_phone: true,
-    })
+    assert.deepEqual(
+      checkoutAccountJson({
+        status: 'pending_verification',
+        fullName: 'Sita Shrestha',
+        phoneLast4: '4567',
+      }),
+      {
+        email_verified: false,
+        has_phone: true,
+        full_name: 'Sita Shrestha',
+        phone_last4: '4567',
+      }
+    )
   })
 
   test('T-CHK-018 an account without a number has no phone, and the prop holds nothing else', ({
     assert,
   }) => {
-    const prop = checkoutAccountJson({ status: 'active', phoneLast4: null })
-    assert.deepEqual(prop, { email_verified: true, has_phone: false })
-    assert.deepEqual(Object.keys(prop), ['email_verified', 'has_phone'])
+    const prop = checkoutAccountJson({ status: 'active', fullName: null, phoneLast4: null })
+    assert.deepEqual(prop, {
+      email_verified: true,
+      has_phone: false,
+      full_name: null,
+      phone_last4: null,
+    })
   })
 })

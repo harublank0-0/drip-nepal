@@ -14,6 +14,7 @@ import {
 } from '#modules/orders/queries'
 import { ORDER_EVENT_SOURCE_OF } from '#shared/orders/event_source'
 import { money } from '#transformers/catalog/storefront_transformer'
+import { notSuppliedJson } from '#transformers/checkout/order_confirmation_transformer'
 
 /*
  * `ShopOrderSellerTransformer` (06 §3.6; 07 §5.2, §5.5; 02 J-12 steps 1 to 3,
@@ -144,6 +145,8 @@ export function shopOrderListItemJson(item: ShopOrderListItem, options: MaskOpti
       photo: item.leadItem.photo,
     },
     total: money(item.totalMinor, 'NPR'),
+    // What rejected units took off the total, which stays as placed (05 §3.6).
+    not_supplied: notSuppliedJson(item, item.payment),
     payment: { method: item.payment.method, status: item.payment.status },
     shipment_status: item.shipmentStatus,
     recipient_masked: recipientMaskedJson(item.recipient, item.number, options),

@@ -61,8 +61,9 @@ import { placeJson } from '#transformers/logistics/location_transformer'
  *   and only an empty cart can mean that an order converted it (08 §11.4). It is
  *   on every render, whatever the cart: a customer who still has items gets their
  *   last order too, and the page decides what to show.
- * - `account`: null for a guest; for a signed-in customer `email_verified` and
- *   `has_phone` and nothing else of the account (`checkoutAccountJson`).
+ * - `account`: null for a guest; for a signed-in customer `email_verified`,
+ *   `has_phone`, the name and the phone's last four digits, and nothing else of
+ *   the account (`checkoutAccountJson`).
  * - `addresses`: a signed-in customer's address book exactly as `/account/addresses`
  *   has it (the phone's last four digits only, 07 §5.5, T-SEC-036); a guest has
  *   none. `provinces` is the first step of the location cascade, as the same

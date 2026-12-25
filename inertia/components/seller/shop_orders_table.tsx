@@ -3,6 +3,7 @@ import { EllipsisIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatDateTime } from '@shared/format/date'
 import { formatWorkspaceNPR } from '@shared/format/money'
+import { listedTotalMinor } from '@shared/ui/listed_total'
 import { shopOrderActions, shownShipmentStatus } from '@shared/ui/shop_order_actions'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
@@ -61,7 +62,9 @@ export type ShopOrderListItem = {
     variant_label: string
     photo: { src: string; srcset: string } | null
   }
+  // As placed; `not_supplied` is what rejected units took off it.
   total: Money
+  not_supplied: Money | null
   payment: { method: string; status: string }
   shipment_status: string | null
   recipient_masked: RecipientMasked
@@ -276,13 +279,13 @@ export function shopOrderColumns({
         </>
       ),
     }),
-    column.accessor((item) => item.total.amount_minor, {
+    column.accessor((item) => listedTotalMinor(item.total, item.not_supplied), {
       id: 'total',
       sortDescFirst: true,
       meta: { label: t('seller.orders.column.total'), phone: true, end: true },
-      cell: ({ row: { original: item } }) => (
+      cell: ({ getValue, row: { original: item } }) => (
         <>
-          {formatWorkspaceNPR(item.total.amount_minor)}
+          {formatWorkspaceNPR(getValue())}
           <span className="text-muted-foreground block text-xs">
             {t('seller.orders.item_count', { count: item.item_count })}
           </span>

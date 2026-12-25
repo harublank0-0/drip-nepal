@@ -15,7 +15,8 @@ import { nfcText } from '#validators/support/nfc_text'
  *   bounds of `ADDRESS_LIMITS`; `label` and `street_landmark` may be null,
  *   which leaves them empty (the JSON body parser reads `""` as null).
  * - `recipient_phone`: a Nepali mobile number, handed on in E.164
- *   (`nepalMobile`, AC-FR-IAM-012-3); a landline is refused.
+ *   (`nepalMobile`, AC-FR-IAM-012-3); a landline is refused. `createAddress` may
+ *   leave it out for the account's own number; the controller refuses null and `""`.
  * - `province_code`, `district_code`, `local_level_code`: codes of the shape
  *   of docs/04a §9.1–§9.3; whether they exist and form one chain, and
  *   whether `ward_no` is within the local level's `ward_count`, is checked by
@@ -84,7 +85,7 @@ export const locationPin = () =>
 export const createAddressValidator = vine.create({
   label: nfcText(ADDRESS_LIMITS.label).nullable().optional(),
   recipient_name: nfcText(ADDRESS_LIMITS.recipientName),
-  recipient_phone: nepalMobile(),
+  recipient_phone: nepalMobile().optional(),
   province_code: provinceCode(),
   district_code: districtCode(),
   local_level_code: localLevelCode(),

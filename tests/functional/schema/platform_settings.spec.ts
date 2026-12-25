@@ -19,7 +19,7 @@ import { accepted, refused } from '#tests/support/schema_rows'
  */
 
 const RANGES = [
-  { key: 'guest_orders_per_network_hour', seeded: 5, min: 1, max: 50 },
+  { key: 'guest_orders_per_network_hour', seeded: 30, min: 1, max: 50 },
   { key: 'guest_chats_per_network_hour', seeded: 5, min: 1, max: 50 },
   { key: 'chat_codes_per_network_hour', seeded: 10, min: 1, max: 100 },
   { key: 'chat_retention_months', seeded: 12, min: 6, max: 60 },

@@ -52,6 +52,10 @@ import {
  * from 1 to the chosen local level's `ward_count` (AC-FR-IAM-012-2). A list
  * that fails to load says so, with "Try again".
  *
+ * On the checkout page, `account` starts a new address with the account's name, and a phone
+ * left empty is then the account's own number, which the server fills in; the field's help
+ * says so with its last four digits.
+ *
  * The page never holds a saved phone, only its last four digits (docs/07
  * §5.5, AC-FR-IAM-012-5), so on edit the phone field starts empty and a
  * number typed there replaces the saved one, as on the profile form (08
@@ -168,7 +172,8 @@ function createBody(value: Values): CreateBody {
     label: trimmedOrNull(value.label),
     recipient_name: value.recipient_name.trim(),
     // E.164 when the shared rule reads it; anything else goes as typed, for the server to refuse.
-    recipient_phone: toNepalMobileE164(phone) ?? phone,
+    // Left out, the server takes the account's own number.
+    ...(phone === '' ? {} : { recipient_phone: toNepalMobileE164(phone) ?? phone }),
     province_code: value.province_code,
     district_code: value.district_code,
     local_level_code: value.local_level_code,
@@ -217,6 +222,7 @@ const {
 export function AddressForm({
   provinces,
   saved,
+  account,
   hasAddresses,
   onDone,
   onCancel,
@@ -225,6 +231,8 @@ export function AddressForm({
   provinces: Place[]
   // The address being edited, or null to add one.
   saved: SavedAddress | null
+  // Whose name and number a new address starts with.
+  account?: { full_name: string | null; phone_last4: string | null }
   // Whether the user has an address already: the first one is the default whatever is ticked.
   hasAddresses: boolean
   onDone: (outcome: 'created' | 'updated') => void
@@ -253,7 +261,7 @@ export function AddressForm({
 
   const defaultValues: Values = {
     label: saved?.label ?? '',
-    recipient_name: saved?.recipient_name ?? '',
+    recipient_name: saved?.recipient_name ?? account?.full_name ?? '',
     recipient_phone: '',
     province_code: saved?.province_code ?? '',
     district_code: saved?.district_code ?? '',
@@ -395,6 +403,8 @@ export function AddressForm({
     }
   }
 
+  // The number an empty phone field stands for.
+  const keptLast4 = saved?.recipient_phone_last4 ?? account?.phone_last4
   const blocked = mutation.pending || mutation.retryIn > 0
   const offerDefault = saved ? !saved.is_default : hasAddresses
 
@@ -471,9 +481,9 @@ export function AddressForm({
               name="recipient_phone"
               validators={{
                 onBlur: ({ value }) => {
-                  // On edit an empty field keeps the saved number.
+                  // An empty field keeps the saved number, or takes the account's.
                   if (value.trim() === '') {
-                    return saved ? undefined : t('account.addresses.form.recipient_phone_rule')
+                    return keptLast4 ? undefined : t('account.addresses.form.recipient_phone_rule')
                   }
                   return value.length <= ACCOUNT_LIMITS.phoneInput.max &&
                     toNepalMobileE164(value) !== null
@@ -491,7 +501,9 @@ export function AddressForm({
                       ? t('account.addresses.form.recipient_phone_help_saved', {
                           last4: saved.recipient_phone_last4,
                         })
-                      : t('account.addresses.form.recipient_phone_help')
+                      : keptLast4
+                        ? t('account.addresses.form.recipient_phone_help_own', { last4: keptLast4 })
+                        : t('account.addresses.form.recipient_phone_help')
                   }
                   value={field.state.value}
                   errors={field.state.meta.errors}

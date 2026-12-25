@@ -1,3 +1,4 @@
+import { listedTotalMinor } from '#shared/ui/listed_total'
 import { test } from '@japa/runner'
 import type {
   CustomerOrder,
@@ -347,8 +348,18 @@ test.group('T-ORD-015 the account order list item', () => {
       status: 'placed',
       grandTotalMinor: 634800,
       shopOrders: [
-        { number: 'DN-4K7Q2M9-1', status: 'accepted' },
-        { number: 'DN-4K7Q2M9-2', status: 'awaiting_acceptance' },
+        {
+          number: 'DN-4K7Q2M9-1',
+          status: 'accepted',
+          totalMinor: 400000,
+          cod: { amountMinor: 400000 },
+        },
+        {
+          number: 'DN-4K7Q2M9-2',
+          status: 'awaiting_acceptance',
+          totalMinor: 234800,
+          cod: { amountMinor: 234800 },
+        },
       ],
     }
     assert.deepEqual(myOrderJson(item), {
@@ -356,11 +367,37 @@ test.group('T-ORD-015 the account order list item', () => {
       placed_at: '2026-11-30T06:00:01.250Z',
       status: 'placed',
       grand_total: { amount_minor: 634800, currency: 'NPR' },
+      not_supplied: null,
       shop_order_count: 2,
       shop_orders: [
         { number: 'DN-4K7Q2M9-1', status: 'accepted' },
         { number: 'DN-4K7Q2M9-2', status: 'awaiting_acceptance' },
       ],
     })
+  })
+  test('T-ORD-003 T-ORD-015 an item says what the shops could not supply, and a package that ended takes nothing off', ({
+    assert,
+  }) => {
+    const parcel = (number: string, status: 'accepted' | 'cancelled', cash: number) => ({
+      number,
+      status,
+      totalMinor: 100000,
+      cod: { amountMinor: cash },
+    })
+    const json = myOrderJson({
+      number: 'DN-4K7Q2M9',
+      placedAt: PLACED,
+      status: 'in_progress',
+      grandTotalMinor: 300000,
+      shopOrders: [
+        parcel('DN-4K7Q2M9-1', 'accepted', 70000),
+        parcel('DN-4K7Q2M9-2', 'accepted', 95000),
+        parcel('DN-4K7Q2M9-3', 'cancelled', 60000),
+      ],
+    })
+    // The total stays as placed: the checkout finds a lost order by it (08 §11.4).
+    assert.equal(json.grand_total.amount_minor, 300000)
+    assert.deepEqual(json.not_supplied, { amount_minor: 35000, currency: 'NPR' })
+    assert.equal(listedTotalMinor(json.grand_total, json.not_supplied), 265000)
   })
 })

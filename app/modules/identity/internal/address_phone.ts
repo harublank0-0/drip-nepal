@@ -12,3 +12,10 @@ import { decryptField } from '#modules/platform/crypto/field_decrypter'
 export function recipientPhoneHash(recipientPhoneEnc: string): Buffer {
   return phoneBlindIndex(decryptField(recipientPhoneEnc, 'user_addresses.recipient_phone_enc'))
 }
+
+/*
+ * The account's own mobile number, for an address saved without one (`createAddress`, 06 §13.4):
+ * the page is never given the number (07 §5.5), so the server reads it, and `sealedAddress` seals it
+ * again for the address. It goes nowhere else.
+ */
+export const accountPhone = (phoneEnc: string) => decryptField(phoneEnc, 'users.phone_enc')
