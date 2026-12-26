@@ -79,6 +79,17 @@ MAIL_FROM_ADDRESS=
 MAIL_FROM_NAME=DripNepal
 EOF
 
+new worker.env <<'EOF'
+# FILL IN: the address of a heartbeat monitor that expects a ping every 5 minutes and tells you when
+# none came for 10: the worker sends the emails, the texts and the courier bookings.
+HEARTBEAT_URL=
+EOF
+
+new alerts.env <<'EOF'
+# FILL IN: a Slack incoming webhook (or one that takes the same {"text": …}) for alerts.sh.
+ALERT_WEBHOOK_URL=
+EOF
+
 new tunnel.env <<'EOF'
 # FILL IN: the token of the "dripnepal" tunnel.
 TUNNEL_TOKEN=
@@ -118,4 +129,4 @@ for pair in "runtime.env dripnepal_app APP_PASSWORD" "migrator.env dripnepal_mig
     DB_DATABASE=dripnepal_production DB_SSL=true "DB_SSL_CA=$ca" | new "$file"
 done
 
-echo "Ready. Fill in app.env, mail.env, tunnel.env, backup.env and npmrc in $ENV_DIR"
+echo "Ready. Fill in app.env, mail.env, worker.env, alerts.env, tunnel.env, backup.env and npmrc in $ENV_DIR"

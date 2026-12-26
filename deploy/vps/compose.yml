@@ -57,6 +57,8 @@ services:
       - ${ENV_DIR:?}/keys.env
       - ${ENV_DIR:?}/runtime.env
       - ${ENV_DIR:?}/mail.env
+      # A server that was set up before it had the file runs without a heartbeat.
+      - { path: '${ENV_DIR:?}/worker.env', required: false }
     environment:
       RUN_MIGRATIONS: 'false'
       DB_POOL_MAX: '4'
