@@ -254,7 +254,7 @@ Built as: /shops/{shopSlug} is the home and /shops/{shopSlug}/products the catal
           listing address answers 301 to the catalogue. No "on sale" section, no new table,
           setting or API operation.
 Affected: 00; 01 FR-SRCH-003 and FR-SHOP-016; 02 J-01; 03; 07 §4.5; 08 §2.2, §2.5, §3.1, §4.3,
-          §11.1; 10 §6; ADR-0017.  |  Status: Decided
+          §11.1; 10 §6; ADR-0017; 12 §9.  |  Status: Decided
 ```
 
 ```text
