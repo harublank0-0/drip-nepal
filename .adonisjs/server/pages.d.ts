@@ -53,6 +53,7 @@ declare module '@adonisjs/inertia/types' {
     'seller/settings': ExtractProps<(typeof import('../../inertia/pages/seller/settings.tsx'))['default']>
     'seller/shipping': ExtractProps<(typeof import('../../inertia/pages/seller/shipping.tsx'))['default']>
     'seller/stock_history': ExtractProps<(typeof import('../../inertia/pages/seller/stock_history.tsx'))['default']>
+    'seller/store_preview_products': ExtractProps<(typeof import('../../inertia/pages/seller/store_preview_products.tsx'))['default']>
     'seller/store_preview': ExtractProps<(typeof import('../../inertia/pages/seller/store_preview.tsx'))['default']>
     'storefront/cart': ExtractProps<(typeof import('../../inertia/pages/storefront/cart.tsx'))['default']>
     'storefront/chat_emails': ExtractProps<(typeof import('../../inertia/pages/storefront/chat_emails.tsx'))['default']>
@@ -64,6 +65,7 @@ declare module '@adonisjs/inertia/types' {
     'storefront/listing': ExtractProps<(typeof import('../../inertia/pages/storefront/listing.tsx'))['default']>
     'storefront/messages': ExtractProps<(typeof import('../../inertia/pages/storefront/messages.tsx'))['default']>
     'storefront/product': ExtractProps<(typeof import('../../inertia/pages/storefront/product.tsx'))['default']>
+    'storefront/shop_products': ExtractProps<(typeof import('../../inertia/pages/storefront/shop_products.tsx'))['default']>
     'storefront/shop': ExtractProps<(typeof import('../../inertia/pages/storefront/shop.tsx'))['default']>
     'storefront/track_order': ExtractProps<(typeof import('../../inertia/pages/storefront/track_order.tsx'))['default']>
     'storefront/track': ExtractProps<(typeof import('../../inertia/pages/storefront/track.tsx'))['default']>

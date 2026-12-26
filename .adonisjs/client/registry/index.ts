@@ -1026,6 +1026,12 @@ const routes = {
     tokens: [{"old":"/shops/:shopSlug","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug","type":1,"val":"shopSlug","end":""}],
     types: placeholder as Registry['store.show']['types'],
   },
+  'store.products': {
+    methods: ["GET","HEAD"],
+    pattern: '/shops/:shopSlug/products',
+    tokens: [{"old":"/shops/:shopSlug/products","type":0,"val":"shops","end":""},{"old":"/shops/:shopSlug/products","type":1,"val":"shopSlug","end":""},{"old":"/shops/:shopSlug/products","type":0,"val":"products","end":""}],
+    types: placeholder as Registry['store.products']['types'],
+  },
   'store.product': {
     methods: ["GET","HEAD"],
     pattern: '/shops/:shopSlug/p/:segment',
@@ -1229,6 +1235,12 @@ const routes = {
     pattern: '/seller/:shopSlug/preview',
     tokens: [{"old":"/seller/:shopSlug/preview","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/preview","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/preview","type":0,"val":"preview","end":""}],
     types: placeholder as Registry['seller.preview']['types'],
+  },
+  'seller.preview.products': {
+    methods: ["GET","HEAD"],
+    pattern: '/seller/:shopSlug/preview/products',
+    tokens: [{"old":"/seller/:shopSlug/preview/products","type":0,"val":"seller","end":""},{"old":"/seller/:shopSlug/preview/products","type":1,"val":"shopSlug","end":""},{"old":"/seller/:shopSlug/preview/products","type":0,"val":"preview","end":""},{"old":"/seller/:shopSlug/preview/products","type":0,"val":"products","end":""}],
+    types: placeholder as Registry['seller.preview.products']['types'],
   },
   'seller.products': {
     methods: ["GET","HEAD"],

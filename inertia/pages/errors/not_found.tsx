@@ -19,12 +19,7 @@ export default function NotFound() {
   return (
     <ErrorScreen title={t('errors.not_found.title')} heading={t('errors.not_found.heading')}>
       <p className="text-muted-foreground">{t('errors.not_found.body')}</p>
-      <form
-        action={store ? paths.home : '/search'}
-        method="get"
-        role="search"
-        className="flex gap-2"
-      >
+      <form action={paths.products} method="get" role="search" className="flex gap-2">
         <label htmlFor="not-found-search" className="sr-only">
           {t('errors.not_found.search_label')}
         </label>

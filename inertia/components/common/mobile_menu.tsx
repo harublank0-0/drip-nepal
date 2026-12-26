@@ -97,7 +97,7 @@ export function MobileMenu({
                 {store ? (
                   <ul className="flex flex-col">
                     {[
-                      { href: paths.home, label: t('storefront.store.all_products') },
+                      { href: paths.products, label: t('storefront.store.all_products') },
                       { href: paths.cart, label: t('storefront.store.cart') },
                       { href: paths.track(), label: t('common.footer.track') },
                     ].map((entry) => (

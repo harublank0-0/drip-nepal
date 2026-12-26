@@ -29,7 +29,7 @@ const MessagesController = () => import('#controllers/seller/messaging/messages_
  * C2 the Messages page (`/messages` and `/messages/:conversationId`, a UUID,
  * so any other segment is the router's 404 page and another shop's
  * conversation is the controller's, docs/08 §2.5), and store part S4b
- * `/preview`, the shop's store as customers will see it, and the vendor
+ * `/preview` and `/preview/products`, the shop's store as customers will see it, and the vendor
  * workspace's part V4a `/delivery`, the shop's parcels, V6a `/reports` and
  * V6b `/finance`, the cash on delivery order by order. Each page's controller
  * checks the permission and the status gate of the operation that serves it
@@ -41,6 +41,7 @@ router
     router.get('/settings', [ShopController, 'settings']).as('settings')
     router.get('/shipping', [ShopController, 'shipping']).as('shipping')
     router.get('/preview', [StorePreviewController, 'show']).as('preview')
+    router.get('/preview/products', [StorePreviewController, 'products']).as('preview.products')
     router.get('/products', [ProductsController, 'index']).as('products')
     router.get('/products/new', [ProductsController, 'create']).as('products.new')
     router

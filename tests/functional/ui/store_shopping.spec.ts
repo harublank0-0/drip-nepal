@@ -157,6 +157,9 @@ test.group('T-SHOP-027 shopping inside a store', (group) => {
     const front = await inStore(s.root, 'storefront/shop')
     assert.include(linksOf(front.markup), `${s.root}/p/${card.slug}-${card.publicId.toLowerCase()}`)
     assert.include(linksOf(front.markup), `/login?return_to=${encodeURIComponent(s.root)}`)
+    assert.include(linksOf(front.markup), `${s.root}/products`)
+    const catalogue = await inStore(`${s.root}/products`, 'storefront/shop_products')
+    assert.include(linksOf(catalogue.markup), s.root)
     const product = await inStore(`${s.root}${s.product}`, 'storefront/product')
     assert.equal(product.page?.props.cart_count, 0)
 
@@ -332,7 +335,7 @@ test.group('T-SHOP-027 shopping inside a store', (group) => {
     // Its 404 page is in the store too: it searches there and leads back to it.
     const missing = await open(client, `/shops/${other.slug}${s.product}`)
     assert.equal(missing.status, 404)
-    assert.include(missing.markup, `action="/shops/${other.slug}"`)
+    assert.include(missing.markup, `action="/shops/${other.slug}/products"`)
     assert.notMatch(missing.markup, /(?:action|href)="\/(?:search)?"/)
 
     const market = { to: `${appUrl}${s.product}`, robots: null }

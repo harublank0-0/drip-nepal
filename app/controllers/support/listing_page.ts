@@ -20,7 +20,6 @@ import {
   listingPageCardJson,
 } from '#transformers/catalog/storefront_transformer'
 import { storePageJson } from '#transformers/shops/public_shop_transformer'
-import { storefrontPaths } from '#shared/ui/storefront_paths'
 import {
   EMPTY_LISTING_STATE,
   isUnrefined,
@@ -29,7 +28,7 @@ import {
 } from '#shared/ui/listing_url'
 
 /*
- * One page of products with its filters, for the storefront's listing pages, a store's own page
+ * One page of products with its filters, for the storefront's listing pages, a store's catalogue
  * (`ListingController`) and the seller's preview of it (`StorePreviewController`): the query parsed
  * and put in canonical form, the listing read, and what the filters offer. Which parameters a page
  * takes, and what is `noindex`, is described with the pages.
@@ -227,12 +226,11 @@ export async function renderListing(ctx: HttpContext, base: ListingBase) {
     const store = storePageJson(base.store, mediaPublicUrl)
     const props = { ...page, base: { path, heading }, store }
     return preview
-      ? ctx.inertia.render('seller/store_preview', {
+      ? ctx.inertia.render('seller/store_preview_products', {
           ...props,
-          store_url: absolute(storefrontPaths(base.store.slug).home),
           published: base.store.published,
         })
-      : ctx.inertia.render('storefront/shop', props)
+      : ctx.inertia.render('storefront/shop_products', props)
   }
   return ctx.inertia.render('storefront/listing', {
     ...page,

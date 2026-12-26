@@ -1,24 +1,25 @@
 import { Head } from '@inertiajs/react'
 import type { InertiaProps } from '~/types'
-import type { ListingProps } from '~/components/catalog/listing_browser'
-import { StorePage, type Store } from '~/components/catalog/store_page'
+import { StoreHome, type StoreCategory } from '~/components/catalog/store_home'
+import type { ListingCard } from '~/components/catalog/product_card'
+import type { Store } from '~/components/catalog/store_page'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
 
 /*
- * A store's own page `/shops/{shopSlug}` (docs/08 §2.2, §3.1; 01 FR-SRCH-003, FR-SHOP-016; store
- * part S3): the permanent link its owner shares. What it shows is `StorePage`; what it says to
- * search engines and to the apps a link is pasted in is here.
+ * A store's home `/shops/{shopSlug}` (docs/08 §2.2, §3.1; 01 FR-SRCH-003, FR-SHOP-016): the
+ * permanent link its owner shares. What it shows is `StoreHome`; what it says to search engines
+ * and to the apps a link is pasted in is here.
  */
-type Props = InertiaProps<
-  ListingProps & {
-    base: { path: string; heading: string }
-    store: Store
-    seo: { canonical: string; noindex: boolean }
-  }
->
+type Props = InertiaProps<{
+  base: { path: string; products_path: string }
+  store: Store
+  new_arrivals: ListingCard[]
+  categories: StoreCategory[]
+  seo: { canonical: string; noindex: boolean }
+}>
 
-export default function Shop({ base, store, seo, ...listing }: Props) {
+export default function Shop({ base, store, new_arrivals, categories, seo }: Props) {
   return (
     <>
       <Head title={store.name} />
@@ -28,16 +29,12 @@ export default function Shop({ base, store, seo, ...listing }: Props) {
         image={store.banner?.src || store.logo?.src || null}
       />
       <PageSeo canonical={seo.canonical} noindex={seo.noindex} />
-      <StorePage
-        path={base.path}
+      <StoreHome
+        productsPath={base.products_path}
         store={store}
         url={seo.canonical}
-        listing={listing.listing}
-        query={listing.query}
-        facets={listing.facets}
-        brands={listing.brands}
-        categories={listing.categories}
-        suggestions={listing.suggestions}
+        arrivals={new_arrivals}
+        categories={categories}
       />
     </>
   )

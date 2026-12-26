@@ -100,6 +100,7 @@ const ASKS: Record<string, Asks | 'by the upload'> = {
   'seller.settings': ['shop.member', 'member'],
   'seller.shipping': ['shop.member', 'member'],
   'seller.preview': ['shop.member', 'member'],
+  'seller.preview.products': ['shop.member', 'member'],
   'seller.products': ['shop.products.view', 'products_view'],
   'seller.products.new': ['shop.products.edit', 'products_edit'],
   'seller.products.edit': ['shop.products.view', 'products_view'],

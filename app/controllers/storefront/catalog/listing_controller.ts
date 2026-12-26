@@ -4,6 +4,8 @@ import { navigationEntry, type NavigationEntry } from '#modules/catalog/navigati
 import { activeCategoryTree, listedCategoryPath, storeCategoryTree } from '#modules/catalog/queries'
 import { publicStore } from '#modules/shops/queries'
 import { renderListing } from '#controllers/support/listing_page'
+import { renderStoreHome } from '#controllers/support/store_home'
+import { storefrontPaths } from '#shared/ui/storefront_paths'
 
 /*
  * The storefront listing pages (docs/08 §2.2, §11.1; 01 AC-FR-SRCH-001-1 to
@@ -24,9 +26,10 @@ import { renderListing } from '#controllers/support/listing_page'
  *   a page past the last and a refined view with no matches are `noindex`;
  *   the first page of an empty category stays indexable (ADR-0017 decision
  *   8).
- * - `/shops/{shopSlug}` (01 FR-SRCH-003, FR-SHOP-016; store part S3) is the page
- *   of one store, whether or not the marketplace lists it: its own details, its
- *   products, and only the categories and brands it has. It takes a search and a
+ * - `/shops/{shopSlug}` and `/shops/{shopSlug}/products` (01 FR-SRCH-003,
+ *   FR-SHOP-016; store part S3) are one store's home (`renderStoreHome`) and its
+ *   catalogue, whether or not the marketplace lists it. The catalogue has its own
+ *   products and only the categories and brands it has; it takes a search and a
  *   category, as `/search` does, and no `shop`. An unknown slug, a draft store and
  *   a shop that is not `active` are one 404 page; a retired slug, or another case
  *   of the current one, answers 301 to the current address with the query kept. A
@@ -35,6 +38,16 @@ import { renderListing } from '#controllers/support/listing_page'
  *   and so is a navigation entry whose category is not listed or whose
  *   audience value is not offered: never an indexable empty page.
  */
+
+// The open store of a store's own page; an unknown, draft or inactive one is the 404 page.
+async function openStorePage(ctx: HttpContext) {
+  const asked = String(ctx.params.shopSlug)
+  const store = await publicStore(asked)
+  if (!store) throw new DomainError('NOT_FOUND')
+  // The page is inside the store too: its header, its cart count and its links (store part S3b).
+  ctx.store = store
+  return { asked, store }
+}
 
 export default class ListingController {
   async navigation(ctx: HttpContext) {
@@ -98,14 +111,15 @@ export default class ListingController {
   }
 
   async store(ctx: HttpContext) {
-    const asked = String(ctx.params.shopSlug)
-    const store = await publicStore(asked)
-    if (!store) throw new DomainError('NOT_FOUND')
-    // The page is inside the store too: its header, its cart count and its links (store part S3b).
-    ctx.store = store
+    const { asked, store } = await openStorePage(ctx)
+    return renderStoreHome(ctx, store, { moved: asked !== store.slug })
+  }
+
+  async storeProducts(ctx: HttpContext) {
+    const { asked, store } = await openStorePage(ctx)
     return renderListing(ctx, {
       kind: 'store',
-      path: `/shops/${store.slug}`,
+      path: storefrontPaths(store.slug).products,
       heading: store.name,
       categorySlug: null,
       categoryPath: null,

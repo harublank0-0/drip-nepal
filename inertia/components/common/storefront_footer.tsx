@@ -43,7 +43,7 @@ export function StorefrontFooter() {
   const help = support.email ? `mailto:${support.email}` : support.whatsapp
   const pages = store
     ? [
-        { path: paths.home, label: t('storefront.store.all_products') },
+        { path: paths.products, label: t('storefront.store.all_products') },
         { path: paths.cart, label: t('storefront.store.cart') },
       ]
     : AUDIENCE_PAGES

@@ -143,7 +143,11 @@ export function StorefrontHeader() {
           />
           {store ? (
             <nav aria-label={t('storefront.header.main_nav')} className="hidden lg:block">
-              <Link href={paths.home} aria-current={current(paths.home)} className={ACCOUNT_LINK}>
+              <Link
+                href={paths.products}
+                aria-current={current(paths.products)}
+                className={ACCOUNT_LINK}
+              >
                 {t('storefront.store.all_products')}
               </Link>
             </nav>

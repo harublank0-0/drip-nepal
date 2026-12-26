@@ -2047,6 +2047,18 @@ export interface Registry {
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['store']>>>
     }
   }
+  'store.products': {
+    methods: ["GET","HEAD"]
+    pattern: '/shops/:shopSlug/products'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['storeProducts']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/storefront/catalog/listing_controller').default['storeProducts']>>>
+    }
+  }
   'store.product': {
     methods: ["GET","HEAD"]
     pattern: '/shops/:shopSlug/p/:segment'
@@ -2453,6 +2465,18 @@ export interface Registry {
       query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['show']>>>
+    }
+  }
+  'seller.preview.products': {
+    methods: ["GET","HEAD"]
+    pattern: '/seller/:shopSlug/preview/products'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { shopSlug: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['products']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/seller/shops/store_preview_controller').default['products']>>>
     }
   }
   'seller.products': {

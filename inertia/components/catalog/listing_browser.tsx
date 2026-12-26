@@ -48,7 +48,7 @@ import { cn } from '~/lib/utils'
 /*
  * A product listing with its filters (docs/08 §2.2, §3.1, §11.1; R1-S part 3d-i),
  * shared by the marketplace's listing pages (`storefront/listing`) and a store's own
- * page (`storefront/shop`, store part S3): the filter panel (a sidebar on wide
+ * page (`storefront/shop_products`, store part S3): the filter panel (a sidebar on wide
  * screens, a sheet on phones, a native modal `<dialog>` as the header's menu is;
  * redesign 2), the toolbar (the search field where the page takes a search; the
  * count, the sort and the applied filters as chips), the grid and the page links
@@ -226,7 +226,7 @@ export function ListingBrowser({
   withSearch: boolean
   // The name of the store whose own page this is: the search field says it, the cards do not.
   store?: string
-  // Whether a product opens its page; not in the preview of a store (`StorePage`).
+  // Whether a product opens its page; not in the preview of a store (`StoreCatalogue`).
   linked?: boolean
   // What a listing with nothing in it says, and the hint when its filters may be the reason.
   empty: { heading: string; body: string; refinedBody: string }

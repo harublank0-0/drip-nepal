@@ -8,7 +8,7 @@ import { addMember, createOwnerShop, setShopStatus, setStorefront } from '#tests
 import db from '@adonisjs/lucid/services/db'
 
 /*
- * T-SHOP-029: the preview of a store, `/seller/{shopSlug}/preview` (01 AC-FR-SHOP-016-8; docs/08
+ * T-SHOP-029: the preview of a store, `/seller/{shopSlug}/preview` and its catalogue under it (01 AC-FR-SHOP-016-8; docs/08
  * §2.5, docs/07 §4.5 "Page routes"; store part S4b): every member of the shop sees the store as
  * customers will, with its own products, search, filters, categories and brands, while it is a
  * draft and after; the public address of a draft stays the 404 page, its members included; nobody
@@ -22,11 +22,11 @@ type Page = {
   query: { q: string | null; category: string | null }
   brands: { slug: string }[]
   categories: { slug: string }[]
-  store_url: string
   published: boolean
 }
 
 const previewPath = (slug: string) => `/seller/${slug}/preview`
+const cataloguePath = (slug: string) => `/seller/${slug}/preview/products`
 const titles = (page: Page) => page.listing.cards.map((card) => card.title).sort()
 
 async function open(browser: Browser, path: string) {
@@ -77,10 +77,9 @@ test.group('T-SHOP-029 the preview of a store', (group) => {
     }
 
     const owner = await signIn(await ownerOf(shop.id))
-    const page = await propsOf(owner, previewPath(shop.slug))
-    assert.deepEqual(page.base, { path: previewPath(shop.slug), heading: shop.name })
+    const page = await propsOf(owner, cataloguePath(shop.slug))
+    assert.deepEqual(page.base, { path: cataloguePath(shop.slug), heading: shop.name })
     assert.deepEqual([page.store.name, page.published], [shop.name, false])
-    assert.match(page.store_url, new RegExp(`^https?://[^/]+/shops/${shop.slug}$`))
     assert.deepEqual(titles(page), ['Draft jeans', 'Draft tee'])
     assert.deepEqual(
       page.brands.map((row) => row.slug),
@@ -91,25 +90,26 @@ test.group('T-SHOP-029 the preview of a store', (group) => {
       ['clothing']
     )
 
-    const searched = await propsOf(owner, `${previewPath(shop.slug)}?q=jeans`)
+    const searched = await propsOf(owner, `${cataloguePath(shop.slug)}?q=jeans`)
     assert.deepEqual([titles(searched), searched.query.q], [['Draft jeans'], 'jeans'])
-    const branded = await propsOf(owner, `${previewPath(shop.slug)}?brand=${mine.slug}`)
+    const branded = await propsOf(owner, `${cataloguePath(shop.slug)}?brand=${mine.slug}`)
     assert.deepEqual(titles(branded), ['Draft tee'])
-    const elsewhere = await propsOf(owner, `${previewPath(shop.slug)}?brand=${theirs.slug}`)
+    const elsewhere = await propsOf(owner, `${cataloguePath(shop.slug)}?brand=${theirs.slug}`)
     assert.deepEqual(titles(elsewhere), [], 'never another store’s')
 
     // The public address stays closed to everyone, the owner included.
     for (const browser of [owner, testBrowser()]) {
       assert.equal(await statusFor(browser, `/shops/${shop.slug}`), 404)
+      assert.equal(await statusFor(browser, `/shops/${shop.slug}/products`), 404)
     }
     await setStorefront(shop.id, { published: true, listed: false })
-    const after = await propsOf(owner, previewPath(shop.slug))
+    const after = await propsOf(owner, cataloguePath(shop.slug))
     assert.isTrue(after.published)
     // What a customer is given at the link, and nothing of the shop beside it (07 §4.5).
-    const live = await propsOf(testBrowser(), `/shops/${shop.slug}`)
+    const live = await propsOf(testBrowser(), `/shops/${shop.slug}/products`)
     assert.deepEqual(after.store, live.store)
     assert.deepEqual(after.listing, live.listing)
-    assert.sameMembers(Object.keys(after), [...Object.keys(live), 'store_url', 'published'])
+    assert.sameMembers(Object.keys(after), [...Object.keys(live), 'published'])
   })
 
   test('T-SHOP-029 it is never kept: neither the page nor the redirect to its filters in order', async ({
@@ -117,12 +117,12 @@ test.group('T-SHOP-029 the preview of a store', (group) => {
   }) => {
     const shop = await activeShop()
     const owner = await signIn(await ownerOf(shop.id))
-    const page = await open(owner, previewPath(shop.slug))
+    const page = await open(owner, cataloguePath(shop.slug))
     assert.deepEqual([page.status, page.headers.get('cache-control')], [200, 'private, no-store'])
-    const dropped = await open(owner, `${previewPath(shop.slug)}?shop=else&q=tee&per_page=x`)
+    const dropped = await open(owner, `${cataloguePath(shop.slug)}?shop=else&q=tee&per_page=x`)
     assert.deepEqual(
       [dropped.status, dropped.headers.get('cache-control'), dropped.headers.get('location')],
-      [302, 'private, no-store', `${previewPath(shop.slug)}?q=tee`]
+      [302, 'private, no-store', `${cataloguePath(shop.slug)}?q=tee`]
     )
   })
 

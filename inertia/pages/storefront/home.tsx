@@ -1,14 +1,13 @@
 import { Head } from '@inertiajs/react'
-import { ArrowUpRightIcon, BanknoteIcon, PackageSearchIcon, TruckIcon } from 'lucide-react'
-import { Link } from '@adonisjs/inertia/react'
+import { BanknoteIcon, PackageSearchIcon, TruckIcon } from 'lucide-react'
 import type { InertiaProps } from '~/types'
-import { homeCardPlacement } from '@shared/ui/home_grid'
 import { urlFor } from '~/client'
 import { t } from '~/lib/i18n'
 import { Button } from '~/components/ui/button'
 import { PageSeo } from '~/components/seo/page_seo'
 import { SocialMeta } from '~/components/seo/social_meta'
-import { ProductCard, type ListingCard } from '~/components/catalog/product_card'
+import type { ListingCard } from '~/components/catalog/product_card'
+import { ArrivalsGrid, CategoryTiles, SECTION_HEADING } from '~/components/catalog/home_sections'
 import { HomeHero } from '~/components/catalog/home_hero'
 
 /*
@@ -32,14 +31,6 @@ import { HomeHero } from '~/components/catalog/home_hero'
  * photo is the page's LCP element (08 §10.4), so no card is high priority
  * and every card loads lazily.
  */
-// The cards' displayed width in the home grid, which has no sidebar (08 §10.4):
-// the grid classes below, the page gutters of the layout (16, 24, 32 px) and
-// `max-w-7xl` (1280 px from 1344 px up).
-const HOME_CARD_SIZES =
-  '(min-width: 1344px) 302px, (min-width: 1024px) calc((100vw - 136px) / 4), (min-width: 768px) calc((100vw - 96px) / 3), (min-width: 640px) calc((100vw - 64px) / 3), calc((100vw - 44px) / 2)'
-// A section's heading in the display face; the hero's `h1` is the page's.
-const SECTION_HEADING =
-  'font-display text-2xl leading-tight font-semibold tracking-tight md:text-4xl'
 type Props = InertiaProps<{
   admin_link: boolean
   new_arrivals: ListingCard[]
@@ -106,18 +97,7 @@ export default function Home({ admin_link, new_arrivals, categories, seo }: Prop
               <h2 id="home-new-arrivals" className={SECTION_HEADING}>
                 {t('storefront.home.new_arrivals')}
               </h2>
-              <ul className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-4 md:gap-x-6 md:gap-y-10 lg:grid-cols-4">
-                {new_arrivals.map((card, index) => (
-                  <li
-                    key={card.public_id}
-                    className={
-                      homeCardPlacement(index).hiddenInThreeColumns ? 'sm:max-lg:hidden' : undefined
-                    }
-                  >
-                    <ProductCard card={card} sizes={HOME_CARD_SIZES} />
-                  </li>
-                ))}
-              </ul>
+              <ArrivalsGrid cards={new_arrivals} />
             </section>
           ) : null}
           {categories.length > 0 ? (
@@ -125,23 +105,13 @@ export default function Home({ admin_link, new_arrivals, categories, seo }: Prop
               <h2 id="home-categories" className={SECTION_HEADING}>
                 {t('storefront.home.categories')}
               </h2>
-              <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
-                {categories.map((category) => (
-                  <li key={category.slug}>
-                    <Link
-                      href={`/c/${category.slug}`}
-                      className="group bg-muted hover:bg-foreground hover:text-background focus-visible:outline-ring font-display flex h-full min-h-28 flex-col justify-between gap-6 rounded-xl p-4 text-lg leading-tight font-semibold tracking-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 md:min-h-40 md:p-6 md:text-2xl"
-                    >
-                      <ArrowUpRightIcon
-                        aria-hidden="true"
-                        strokeWidth={1.5}
-                        className="size-5 self-end transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 md:size-6"
-                      />
-                      {category.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <CategoryTiles
+                tiles={categories.map((category) => ({
+                  key: category.slug,
+                  name: category.name,
+                  href: `/c/${category.slug}`,
+                }))}
+              />
             </section>
           ) : null}
         </div>
