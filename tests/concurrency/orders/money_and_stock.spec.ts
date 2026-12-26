@@ -361,8 +361,10 @@ const BY_COURIER: Record<string, Step> = {
     ),
   'courier answers': async (order) => {
     const parcel = await liveParcel(order)
-    if (!parcel?.id || parcel.external_shipment_id) return NOTHING_TO_DO
+    if (!parcel) return NOTHING_TO_DO
+    // Also for a booked parcel, as a job that runs twice; that one must change nothing.
     await bookCourierShipmentJob({ shipment_id: parcel.id, shop_id: parcel.shop_id }, FIRST_TRY)
+    return parcel.external_shipment_id ? NOTHING_TO_DO : undefined
   },
   'courier update': async (order, courier, chance) => {
     const parcel = await liveParcel(order)
