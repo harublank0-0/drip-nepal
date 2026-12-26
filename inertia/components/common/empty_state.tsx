@@ -26,7 +26,9 @@ export function EmptyState({
   return (
     <Empty className="border border-solid">
       <EmptyHeader>
-        <EmptyTitle className={display ? 'font-display text-3xl font-semibold' : undefined}>
+        <EmptyTitle
+          className={display ? 'font-display text-2xl font-semibold tracking-tight' : undefined}
+        >
           {heading}
         </EmptyTitle>
         <EmptyDescription>{body}</EmptyDescription>

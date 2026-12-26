@@ -23,7 +23,17 @@ import { cn } from '~/lib/utils'
  * account layout passes the width of its content, so both line up. The theme menu
  * (08 §1.2) ends the row for everyone, signed in or not.
  */
-export function SiteHeader({ className }: { className?: string }) {
+export function SiteHeader({
+  className,
+  brandClassName,
+  backToShop = false,
+}: {
+  className?: string
+  // Hides the brand where the page shows it elsewhere (the auth pages' panel).
+  brandClassName?: string
+  // The auth pages' way back to the shop.
+  backToShop?: boolean
+}) {
   const { user, seller_shops: shops } = usePage<Data.SharedProps>().props
   // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
   const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
@@ -34,11 +44,19 @@ export function SiteHeader({ className }: { className?: string }) {
         className
       )}
     >
-      <a href="/" className="text-foreground rounded-sm tracking-wider">
+      <a href="/" className={cn('text-foreground rounded-sm tracking-wider', brandClassName)}>
         <Wordmark className="text-2xl leading-none" />
         <span className="sr-only">{t('common.brand')}</span>
       </a>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="ms-auto flex flex-wrap items-center gap-3">
+        {backToShop && (
+          <a
+            href="/"
+            className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center rounded-sm text-sm underline-offset-4 hover:underline"
+          >
+            {t('common.header.back_to_shop')}
+          </a>
+        )}
         {user && shop && (
           <Link
             route="seller.overview"

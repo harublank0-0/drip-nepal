@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { LogInIcon } from 'lucide-react'
 import { useForm } from '@tanstack/react-form'
 import { router, usePage } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
@@ -14,6 +15,7 @@ import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
+import { Spinner } from '~/components/ui/spinner'
 import { TextField } from '~/components/forms/text_field'
 import { PasswordField } from '~/components/forms/password_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
@@ -226,6 +228,7 @@ export function LogInForm({
             type="email"
             label={t('auth.login.email')}
             autoComplete="email"
+            placeholder={t('common.form.email_placeholder')}
             value={field.state.value}
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
@@ -263,10 +266,11 @@ export function LogInForm({
         {/* aria-disabled, not disabled, while busy: it keeps focus (08 §7.1). */}
         <Button
           type="submit"
-          className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} h-12 w-full rounded-xl ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >
+          {mutation.pending ? <Spinner aria-hidden="true" /> : <LogInIcon aria-hidden="true" />}
           {mutation.pending ? t('auth.login.submitting') : t('auth.login.submit')}
         </Button>
         <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
@@ -274,7 +278,10 @@ export function LogInForm({
       {signUpLink && (
         <p className="text-muted-foreground text-center text-sm">
           {t('auth.login.no_account')}{' '}
-          <a className="text-link underline underline-offset-4" href={signUpHref(returnTo)}>
+          <a
+            className="text-foreground font-semibold underline underline-offset-4"
+            href={signUpHref(returnTo)}
+          >
             {t('auth.login.create_account')}
           </a>
         </p>

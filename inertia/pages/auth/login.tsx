@@ -26,10 +26,10 @@ export default function LogIn({ notice, password_changed }: Props) {
     <>
       <Head title={t('auth.login.title')} />
       <div className="space-y-6">
-        <header className="space-y-2">
+        <header className="space-y-2 sm:text-center">
           <h1
             tabIndex={-1}
-            className="font-display text-4xl leading-tight font-semibold break-words outline-none"
+            className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none"
           >
             {t('auth.login.heading')}
           </h1>

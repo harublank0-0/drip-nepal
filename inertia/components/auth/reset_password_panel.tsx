@@ -240,7 +240,7 @@ function Panel({
       <h1
         ref={headingRef}
         tabIndex={-1}
-        className="font-display text-4xl leading-tight font-semibold break-words outline-none"
+        className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none"
       >
         {heading}
       </h1>

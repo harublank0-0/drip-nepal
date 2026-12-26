@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { EyeIcon, EyeOffIcon } from 'lucide-react'
 import { Field, FieldDescription, FieldLabel } from '~/components/ui/field'
 import {
   InputGroup,
@@ -16,8 +17,8 @@ import { cn } from '~/lib/utils'
  * "Sign up, log in": show password; §9.3 SC 3.3.8). Paste is never blocked,
  * and `autoComplete` names the password for password managers
  * (`new-password` on sign-up and reset, `current-password` on sign-in). The
- * button names what it does ("Show password"), and its visible word is part
- * of that name (SC 2.5.3). Help text and errors are joined in
+ * button is an eye, open or struck through, and names what it does ("Show
+ * password"). Help text and errors are joined in
  * `aria-describedby`, as in `TextField`.
  */
 export function PasswordField({
@@ -68,14 +69,19 @@ export function PasswordField({
           onBlur={onBlur}
         />
         <InputGroupAddon align="inline-end">
-          {/* `sm` keeps the Button's 32 px height; the default `xs` is 24 px (08 §6.4). */}
+          {/* 36 px square; the default `xs` is 24 px (08 §6.4). */}
           <InputGroupButton
             size="sm"
+            className="size-9 p-0"
             aria-label={shown ? t('common.form.hide_password') : t('common.form.show_password')}
             aria-controls={id}
             onClick={() => setShown((current) => !current)}
           >
-            {shown ? t('common.form.hide') : t('common.form.show')}
+            {shown ? (
+              <EyeOffIcon aria-hidden="true" className="size-[1.125rem]" />
+            ) : (
+              <EyeIcon aria-hidden="true" className="size-[1.125rem]" />
+            )}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

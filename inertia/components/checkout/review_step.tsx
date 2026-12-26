@@ -444,7 +444,7 @@ function GroupCard({
         <h3
           id={headingId}
           tabIndex={-1}
-          className="font-display text-2xl font-semibold outline-none"
+          className="font-display text-xl font-semibold tracking-tight outline-none"
         >
           {group.shop.name}
         </h3>

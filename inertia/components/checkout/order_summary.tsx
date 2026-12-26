@@ -205,7 +205,10 @@ export function DesktopOrderSummary({
   return (
     <div className={cn('h-fit lg:sticky lg:top-[calc(var(--header-h)+1rem)]', className)}>
       <aside aria-labelledby="checkout-summary-heading" className="rounded-lg border p-4">
-        <h2 id="checkout-summary-heading" className="font-display text-2xl font-semibold">
+        <h2
+          id="checkout-summary-heading"
+          className="font-display text-xl font-semibold tracking-tight"
+        >
           {t('checkout.page.summary.heading')}
         </h2>
         <div className="mt-2">
