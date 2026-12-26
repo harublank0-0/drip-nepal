@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { appUrl } from '#config/storefront'
 import { LEGAL_DOCUMENTS } from '#modules/platform/legal_documents'
 import { testBrowser, type Browser } from '#tests/support/browser'
 
@@ -72,6 +73,9 @@ test.group('T-UI-036 /legal/{documentSlug}', () => {
       assert.match(html, new RegExp(`<h1[^>]*>${title}</h1>`))
       assert.include(html, `Version ${LEGAL_DOCUMENTS[slug].version}`)
       assert.match(html, new RegExp(`<h2[^>]*>${heading}</h2>`))
+      // The page names its own address, without what a shared link adds to it (01 AC-FR-SRCH-005-2).
+      const shared = await htmlPage(testBrowser(), `/legal/${slug}?utm_source=x`)
+      assert.match(shared.html, new RegExp(`<link rel="canonical" href="${appUrl}/legal/${slug}"`))
       assert.include(html, 'The final text will replace it before DripNepal opens to the public.')
     })
 
@@ -89,13 +93,13 @@ test.group('T-UI-036 /legal/{documentSlug}', () => {
       assert.equal(page?.component, 'errors/not_found')
     })
 
-  test('T-SEC-036 /legal/terms sends the shared props and the document, nothing else', async ({
+  test('T-SEC-036 /legal/terms sends the shared props, the document and its address, nothing else', async ({
     assert,
   }) => {
     const browser = testBrowser()
     await browser.open('/legal/terms')
     const props = await browser.props('/legal/terms')
-    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'legal_document'])
+    assert.sameMembers(Object.keys(props), [...SHARED_PROPS, 'legal_document', 'seo'])
     assert.sameMembers(Object.keys(props.legal_document as object), [
       'slug',
       'version',
