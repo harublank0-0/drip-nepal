@@ -9,7 +9,9 @@ import { parseLegalText, type LegalBlock } from '#modules/platform/domain/legal_
  * files in the repository [Assumption there]. `signUp` records the
  * current versions in its `user.signup` audit row, the versions the
  * sign-up page links. Both ship in M1 as drafts and their final texts
- * come with gate G4 (M7), so `isFinal` is false until then.
+ * come with gate G4 (M7), so `isFinal` is false until then. Since 2026-12-25
+ * the drafts hold the whole proposed text, no longer a placeholder; counsel
+ * and the product owner approve it before `isFinal` is true.
  *
  * M1 part 2a added this registry; part 2b reads the same versions for the
  * sign-up page and the legal pages, so the pages show what the audit row
@@ -18,8 +20,8 @@ import { parseLegalText, type LegalBlock } from '#modules/platform/domain/legal_
  * new entry here and a new file; a published file is never edited.
  */
 export const LEGAL_DOCUMENTS = {
-  terms: { version: 'draft-2026-11-23', isFinal: false },
-  privacy: { version: 'draft-2026-12-14', isFinal: false },
+  terms: { version: 'draft-2026-12-25', isFinal: false },
+  privacy: { version: 'draft-2026-12-25', isFinal: false },
 } as const
 
 export type LegalDocumentSlug = keyof typeof LEGAL_DOCUMENTS
