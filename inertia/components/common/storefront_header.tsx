@@ -27,7 +27,7 @@ import { cn } from '~/lib/utils'
  * in the centre the wordmark, a link home named "DripNepal" once for screen
  * readers (the letters are decoration); on the right the search, the account
  * and the cart. The account part is the one the public pages had (M1 part 6a,
- * R1-S part 1a): "Your shop" for a member whose shop opens, "Your account" and
+ * R1-S part 1a): "Your shop" (or the "Your shops" menu) for a member whose shop opens, "Your account" and
  * "Sign out" for a signed-in user, "Sign in" otherwise; it is a row from `lg`
  * and sits in the phone menu below. These are links in a navigation list, so
  * they underline on hover only (08 §1.3). Last comes the cart link to `/cart`

@@ -1,5 +1,7 @@
 import { test } from '@japa/runner'
 import { UserFactory } from '#database/factories/user_factory'
+import User from '#models/user'
+import BootstrapOwnerShop from '#modules/shops/actions/bootstrap_owner_shop'
 import { send, signIn } from '#tests/support/courier_http'
 import db from '@adonisjs/lucid/services/db'
 import { courierCallbackToken } from '#modules/logistics/actions/courier_calls'
@@ -12,6 +14,7 @@ import {
   addMember,
   createOwnerShop,
   GRIEVANCE,
+  ownerShopInput,
   setShopStatus,
   setStorefront,
 } from '#tests/support/shops'
@@ -213,6 +216,30 @@ test.group('T-UI-039 the seller overview', () => {
       if (linked) assert.include(html, `href="/seller/${shop.slug}"`)
       else assert.notInclude(html, 'href="/seller/')
     })
+
+  test('T-UI-114 the public header lists every shop whose overview opens, by name', async ({
+    assert,
+  }) => {
+    const first = await createOwnerShop()
+    const owner = await User.findOrFail(first.ownerId)
+    const second = ownerShopInput(owner.email)
+    const { shopId } = await new BootstrapOwnerShop().execute(second)
+
+    const both = await htmlPage(await signIn(owner.id), '/')
+    assert.include(both.html, 'Your shops')
+    for (const shop of [first, second]) {
+      assert.include(both.html, `href="/seller/${shop.slug}"`)
+      assert.include(both.html, shop.name)
+    }
+
+    // With one of the two closed it is the plain link again, to the other.
+    await setShopStatus(shopId, 'closed')
+    const one = await htmlPage(await signIn(owner.id), '/')
+    assert.include(one.html, 'Your shop')
+    assert.notInclude(one.html, 'Your shops')
+    assert.include(one.html, `href="/seller/${first.slug}"`)
+    assert.notInclude(one.html, `href="/seller/${second.slug}"`)
+  })
 
   test('T-UI-039 a failed seller_shops read leaves the prop null instead of failing the page', async ({
     assert,
