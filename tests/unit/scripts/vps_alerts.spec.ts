@@ -10,7 +10,7 @@ import { test } from '@japa/runner'
  * §9.7). `docker` and `curl` are stand-ins that answer from files and write down what they were asked:
  * one message has the names and the counts, the jobs that gave up and the number of other errors; no ID and no
  * value of a line; the webhook's address is never an argument; nothing to tell sends nothing; and a run
- * that cannot read or send keeps its mark, so the next one tells what this one did not.
+ * that cannot read the logs or send keeps its mark, so the next one tells what this one did not.
  */
 const SCRIPT = resolve('deploy/vps/alerts.sh')
 const WEBHOOK = 'https://hooks.example.com/services/s3cret'
@@ -39,7 +39,7 @@ test.group('T-OPS-037 the alerts of the server', (group) => {
     await writeFile(file('env/alerts.env'), `# a comment\nALERT_WEBHOOK_URL=${WEBHOOK}\n`)
     await writeFile(
       file('bin/docker'),
-      '#!/bin/bash\necho "$*" >> "$STUB/docker.args"\ncase "$*" in *psql*) cat "$STUB/dead" ;; *) cat "$STUB/logs" ;; esac\n'
+      '#!/bin/bash\necho "$*" >> "$STUB/docker.args"\ncase "$*" in *psql*) [ ! -e "$STUB/down" ] || exit 1; cat "$STUB/dead" ;; *) cat "$STUB/logs" ;; esac\n'
     )
     await writeFile(
       file('bin/curl'),
@@ -107,6 +107,28 @@ test.group('T-OPS-037 the alerts of the server', (group) => {
     assert.include((await read('curl.args'))!, 'mfa_lockout x1')
   })
 
+  test('T-OPS-037 a database that does not answer is told, with what the logs hold', async ({
+    assert,
+  }) => {
+    await writeFile(file('logs'), JSON.stringify(LINES[1]))
+    await writeFile(file('down'), '')
+    const sent = await alerts()
+    assert.equal(sent.code, 0)
+    assert.include(
+      (await read('curl.args'))!,
+      'mfa_lockout x1. Jobs that gave up: unknown, the database does not answer. '
+    )
+  })
+
+  test('T-OPS-037 a mark that was cut short does not stop the alerts', async ({ assert }) => {
+    await writeFile(file('logs'), JSON.stringify(LINES[1]))
+    await writeFile(file('alerted'), '')
+    const sent = await alerts()
+    assert.equal(sent.code, 0)
+    assert.include((await read('curl.args'))!, 'mfa_lockout x1')
+    assert.match((await read('alerted'))!, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n$/)
+  })
+
   test('T-OPS-037 without an address it stops, and --test sends one message', async ({
     assert,
   }) => {
@@ -117,5 +139,9 @@ test.group('T-OPS-037 the alerts of the server', (group) => {
     const refused = await alerts()
     assert.equal(refused.code, 1)
     assert.include(refused.stderr, 'ALERT_WEBHOOK_URL is empty')
+    await rm(file('env/alerts.env'))
+    const missing = await alerts()
+    assert.equal(missing.code, 1)
+    assert.include(missing.stderr, 'cannot read')
   })
 })

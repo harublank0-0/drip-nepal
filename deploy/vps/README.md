@@ -34,7 +34,7 @@ edit in it), `env` holds the secrets and `deployed` names the commit of the last
    run `deploy.sh` again, and a Slack webhook in `env/alerts.env`. Then add to `crontab -e`:
    `*/5 * * * * ENV_DIR=/srv/dripnepal/env /srv/dripnepal/app/deploy/vps/alerts.sh 2>&1 | logger -t dripnepal-alerts`
    Try it: `deploy/vps/alerts.sh --test` sends one message. Point an uptime monitor at
-   `https://dripnepal.com/health/live` too.
+   `https://dripnepal.com/health/ready` too.
 9. Test sign-up, a photo upload, an email and an order; only then turn checkout on in `/admin/settings`.
 
 Keep a copy of `env/keys.env` in a password manager. A backup cannot be read back into a working
