@@ -1,0 +1,38 @@
+# Behind the Cloudflare Tunnel: TLS ends at Cloudflare and nothing here listens to the internet.
+{
+	auto_https off
+	admin off
+	servers {
+		# cloudflared, on the Compose network, passes on the visitor's address and https.
+		trusted_proxies static 172.31.250.2/32
+	}
+	# As docker/Caddyfile: a failed request's URL may hold an emailed link's token (docs/09 §7).
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+:80 {
+	encode zstd gzip
+	header {
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()"
+		-Server
+	}
+	request_body {
+		max_size 50MB
+	}
+	@ready path /health/ready
+	respond @ready 404
+
+	# One origin: the session cookie and the upload rule are for the bare domain.
+	@www host www.dripnepal.com
+	redir @www https://dripnepal.com{uri} 308
+
+	reverse_proxy web:3333
+}

@@ -245,6 +245,18 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-26 by product owner: go live on a VPS that other applications share,
+        with no staging first
+Ruling: DripNepal goes live at dripnepal.com on the owner's existing server, behind a Cloudflare
+        Tunnel of its own, with PostgreSQL in a container on the same host, over TLS.
+Evidence: The product owner's instructions of 2026-12-26.
+Built as: deploy/vps. Differs from 11: no managed database (no point-in-time recovery; the nightly
+          dump of 11 §11.2 is the only backup), no staging, one R2 token for web and worker, no
+          error tracker yet. OD-09 and VX-09 stay open for a host of its own.
+Affected: 11 §4.7.  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-25 by product owner: how many sign-ups and guest orders one network may make
 Ruling: 30 an hour each, instead of 5. The first is `signup_ip`, the second the default of the
         setting `guest_orders_per_network_hour` (A-60), whose range stays 1 to 50.

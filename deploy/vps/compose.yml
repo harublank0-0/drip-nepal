@@ -1,0 +1,199 @@
+# Production on a VPS that other applications share (deploy/vps/README.md). No port is published:
+# a Cloudflare Tunnel is the only way in. Run it through deploy.sh, which sets the two variables.
+name: dripnepal
+
+x-app: &app
+  image: dripnepal:${APP_RELEASE:?run deploy.sh}
+  init: true
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  logging: &logging
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+services:
+  web:
+    <<: *app
+    networks: [default, db]
+    stop_grace_period: 30s
+    mem_limit: 1g
+    build:
+      context: ../..
+      args:
+        APP_RELEASE: ${APP_RELEASE:?run deploy.sh}
+      secrets: [npmrc]
+    command: ['node', 'bin/server.js']
+    env_file:
+      - ${ENV_DIR:?run deploy.sh}/app.env
+      - ${ENV_DIR:?}/keys.env
+      - ${ENV_DIR:?}/runtime.env
+    environment:
+      RUN_MIGRATIONS: 'false'
+      DB_POOL_MAX: '8'
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3333/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  worker:
+    <<: *app
+    networks: [db]
+    stop_grace_period: 60s
+    mem_limit: 1g
+    command: ['node', 'ace', 'jobs:work']
+    env_file:
+      - ${ENV_DIR:?}/app.env
+      - ${ENV_DIR:?}/keys.env
+      - ${ENV_DIR:?}/runtime.env
+      - ${ENV_DIR:?}/mail.env
+    environment:
+      RUN_MIGRATIONS: 'false'
+      DB_POOL_MAX: '4'
+      VIPS_BLOCK_UNTRUSTED: '1'
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # One-off: migrations, the job schema, reference data and the release checks, as the migrator.
+  release:
+    <<: *app
+    networks: [db]
+    mem_limit: 1g
+    profiles: [release]
+    restart: 'no'
+    command:
+      - sh
+      - -c
+      - >-
+        node ace migration:run --force && node ace jobs:install && node ace db:seed &&
+        node ace release:check
+    env_file:
+      - ${ENV_DIR:?}/app.env
+      - ${ENV_DIR:?}/keys.env
+      - ${ENV_DIR:?}/migrator.env
+    environment:
+      RUN_MIGRATIONS: 'false'
+      DB_POOL_MAX: '2'
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: docker.io/postgres:18.4
+    networks: [db]
+    mem_limit: 1g
+    shm_size: 128m
+    stop_grace_period: 60s
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    env_file: ['${ENV_DIR:?}/postgres.env']
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - certs:/certs:ro
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/00_roles.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d dripnepal_production']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-off, from setup.sh: the private authority and the database's certificate. The authority's
+  # key is deleted once the certificate is signed; `ca.crt` is what the clients check against.
+  certs:
+    image: docker.io/postgres:18.4
+    profiles: [setup]
+    network_mode: none
+    volumes: ['certs:/certs']
+    entrypoint:
+      - bash
+      - -euc
+      - |
+        cd /certs
+        [ -f server.crt ] && exit 0
+        openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj '/CN=dripnepal-db-ca' \
+          -keyout ca.key -out ca.crt
+        openssl req -newkey rsa:3072 -nodes -subj '/CN=postgres' -keyout server.key -out server.csr
+        printf 'subjectAltName=DNS:postgres\n' > ext
+        openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
+          -extfile ext -out server.crt
+        rm ca.key server.csr ext
+        chown postgres:postgres server.key
+        chmod 0600 server.key
+        chmod 0644 ca.crt server.crt
+
+  caddy:
+    image: docker.io/caddy:2
+    mem_limit: 128m
+    networks:
+      default: { ipv4_address: 172.31.250.3 }
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      web: { condition: service_healthy }
+
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:2026.10.7
+    restart: unless-stopped
+    logging: *logging
+    command: ['tunnel', '--no-autoupdate', 'run']
+    mem_limit: 256m
+    networks:
+      default: { ipv4_address: 172.31.250.2 }
+    env_file: ['${ENV_DIR:?}/tunnel.env']
+    depends_on: [caddy]
+
+  # The nightly dump (docs/11 §11.2), from cron. The plain dump lives in memory only.
+  backup:
+    build: { context: ../backup }
+    image: dripnepal-backup
+    profiles: [backup]
+    networks: [db]
+    mem_limit: 1g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs:
+      - /tmp
+      - /work:uid=10999,gid=10999,mode=0700,size=512m
+    env_file:
+      - ${ENV_DIR:?}/backup.env
+      - ${ENV_DIR:?}/backup-db.env
+    volumes: ['certs:/certs:ro']
+    command: ['/backup/run']
+
+# The tunnel, the proxy and the app's web process. Only the proxy and the tunnel are trusted, by
+# their fixed addresses (docs/11 §3.4); the database is on a network of its own.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          ip_range: 172.31.250.128/25
+  db:
+
+secrets:
+  npmrc:
+    file: ${ENV_DIR:?}/npmrc
+
+volumes:
+  pgdata:
+  certs:
