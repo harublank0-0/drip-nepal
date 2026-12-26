@@ -59,6 +59,8 @@ export function MyShopsLink({
   return <ShopsMenu shops={open} className={className} />
 }
 
+// Below `lg` the panel starts at the summary's left edge: a narrow `SiteHeader` wraps the link to
+// the left of the screen. From `lg` it ends at its right edge, near the storefront row's end.
 function ShopsMenu({
   shops,
   className,
@@ -81,7 +83,7 @@ function ShopsMenu({
           className="size-4 shrink-0 transition-transform group-open:rotate-180"
         />
       </summary>
-      <ul className="bg-popover text-popover-foreground absolute end-0 top-full z-50 mt-2 w-56 border p-1 shadow-sm">
+      <ul className="bg-popover text-popover-foreground absolute start-0 top-full z-50 mt-2 w-56 border p-1 shadow-sm lg:start-auto lg:end-0">
         {shops.map((shop) => (
           <li key={shop.slug}>
             <Link
