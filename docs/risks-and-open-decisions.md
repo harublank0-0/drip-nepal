@@ -245,6 +245,16 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-26 by product owner: one owner may have up to 3 shops now
+Ruling: "Allow up to 3 shops". platform:create-shop creates further shops for an owner up to the
+        platform setting max_shops_per_owner (default 3, A-21), counting shops in pending_review,
+        active or suspended (01 AC-FR-SHOP-001-2), instead of refusing a second one.
+Evidence: The product owner's request of 2026-12-26.
+ADR: none (the rule of 01 and INV-01 already allows several shops)
+Docs updated: 09, 10, risks  |  Status: Resolved 2026-12-26
+```
+
+```text
 Not an OD — Decided 2026-12-26 by product owner: a store has a home page and a products page
 Ruling: A store's link opens a home page like an e-commerce shop's, with all its products on a
         page of their own. The owner skipped the design questions and asked for the
@@ -2591,3 +2601,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 105. **Sign-ups and guest orders of one network (2026-12-25, whole-code review).** §2.3 logs the product owner's choice of 30 an hour for each.
 106. **Return transport after a change of mind (2026-12-25).** §2.3 logs the product owner's ruling that the customer pays it. The rest of OD-07 stays open, with counsel's VX-04 answer.
 107. **A store's home and catalogue (2026-12-26).** §2.3 logs the product owner's request and what was built for it.
+108. **Several shops for one owner (2026-12-26).** §2.3 logs the product owner's "allow up to 3 shops".

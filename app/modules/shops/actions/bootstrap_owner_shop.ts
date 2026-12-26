@@ -5,18 +5,21 @@ import { encryptField } from '#modules/platform/crypto/field_encrypter'
 import { withTx } from '#modules/platform/tx'
 import type { BusinessType } from '#modules/shops/domain/business_type'
 import { CURRENT_SELLER_AGREEMENT } from '#modules/shops/domain/seller_agreements'
+import { shopLimitReached } from '#modules/shops/queries'
 
 /*
  * `BootstrapOwnerShop`, the shops entry action behind
  * `node ace platform:create-shop` (docs/09 §9.8; docs/12 §9 part 1; a CLI
- * action, not an HTTP operation). It creates the product owner's own shop
+ * action, not an HTTP operation). It creates a shop of the product owner's
  * for the single-seller launch, with no application or review, as the
  * factory and seeders build an active shop (docs/04 §20.3), in one
  * transaction:
  *
  * 1. a transaction-scoped advisory lock serialises runs, then the owner's
  *    `users` row is locked (the owner lock of docs/04a §6.1); the account
- *    must exist and be `active`, and own no shop in any status;
+ *    must exist and be `active`, and own fewer than `max_shops_per_owner`
+ *    shops in `pending_review`, `active` or `suspended` (01
+ *    AC-FR-SHOP-001-2);
  * 2. the slug must be free: no shop holds it and no shop's retired slug is
  *    it (`slug_redirects`, 04a §6.1, T-SHOP-106);
  * 3. the shop is inserted `pending_review` with `commission_rate_bp = 0`
@@ -77,10 +80,10 @@ export class OwnerNotEligible extends Error {
   }
 }
 
-export class OwnerHasShop extends Error {
-  constructor() {
-    super('The owner already owns a shop')
-    this.name = 'OwnerHasShop'
+export class OwnerAtShopLimit extends Error {
+  constructor(readonly limit: number) {
+    super(`The owner is at the limit of ${limit} shops`)
+    this.name = 'OwnerAtShopLimit'
   }
 }
 
@@ -103,12 +106,8 @@ export default class BootstrapOwnerShop {
       if (!owner) throw new OwnerNotEligible(null)
       if (owner.status !== 'active') throw new OwnerNotEligible(owner.status)
 
-      const owned = await trx
-        .from('shops')
-        .where('owner_user_id', owner.userId)
-        .select('id')
-        .first()
-      if (owned) throw new OwnerHasShop()
+      const limit = await shopLimitReached(owner.userId, trx)
+      if (limit !== null) throw new OwnerAtShopLimit(limit)
       const taken = await trx.rawQuery(
         `SELECT EXISTS (SELECT 1 FROM shops WHERE slug = :slug)
              OR EXISTS (SELECT 1 FROM slug_redirects

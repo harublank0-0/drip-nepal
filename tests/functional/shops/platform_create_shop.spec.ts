@@ -10,18 +10,21 @@ import PlatformCreateShop, {
 import { UserFactory } from '#database/factories/user_factory'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import { CURRENT_SELLER_AGREEMENT } from '#modules/shops/domain/seller_agreements'
-import { createOwnerShop } from '#tests/support/shops'
+import BootstrapOwnerShop, { OwnerAtShopLimit } from '#modules/shops/actions/bootstrap_owner_shop'
+import { createOwnerShop, ownerShopInput, setShopStatus } from '#tests/support/shops'
 
 /*
  * `node ace platform:create-shop` (docs/09 §9.8; docs/12 §9 part 1a):
- * - T-SHOP-007: for an active owner who owns no shop, the command creates
- *   one `active` shop with `approved_at` and `approved_by` (the owner), a
+ * - T-SHOP-007: for an active owner below `max_shops_per_owner`, the command
+ *   creates one `active` shop with `approved_at` and `approved_by` (the owner), a
  *   zero commission (A-62), the grievance phone encrypted, one
  *   `shop_agreements` row for the current version with the host's zero
  *   `ip_hash` and the run's ID, no membership row, and one `shop.bootstrap`
  *   audit row by the system carrying the same run ID; the output names the
- *   owner masked and the run. It exits 1 and writes nothing for an unknown
- *   or inactive owner, an owner who already owns a shop (a second run), a
+ *   owner masked and the run. A second shop is created the same way; only
+ *   shops in `pending_review`, `active` or `suspended` count against the
+ *   limit. It exits 1 and writes nothing for an unknown or inactive owner,
+ *   an owner at the limit (the command and, on its own, the action), a
  *   slug another shop holds or held, a reserved or malformed slug, a
  *   registered business without its identifiers, and a missing value it
  *   cannot ask for without a terminal; the owner checks come before any
@@ -82,6 +85,17 @@ const slugOf = (argv: string[]) => argv.find((flag) => flag.startsWith('--slug='
 async function activeOwner() {
   const owner = await UserFactory.create()
   return { id: owner.id, email: owner.email }
+}
+
+// Shops of one owner in the statuses given, each made by the real action.
+async function ownShops(
+  email: string,
+  statuses: readonly ('active' | 'pending_review' | 'rejected' | 'suspended' | 'closed')[]
+) {
+  for (const status of statuses) {
+    const shop = await new BootstrapOwnerShop().execute(ownerShopInput(email))
+    if (status !== 'active') await setShopStatus(shop.shopId, status)
+  }
 }
 
 // Row counts of every table the command writes.
@@ -220,18 +234,75 @@ test.group('T-SHOP-007 platform:create-shop', () => {
     assert.equal(shop.return_policy_text, 'Exchanges within 7 days.')
   })
 
-  test('T-SHOP-007 a second run for the same owner exits 1 and changes nothing', async ({
-    assert,
-  }) => {
+  test('T-SHOP-007 an owner gets a second shop', async ({ assert }) => {
     const owner = await activeOwner()
     const first = await createShop(flagsFor(owner.email))
     first.assertSucceeded()
     const before = await counts()
 
-    // Refused before any prompt: none is answered.
-    const second = await createShop(flagsFor(owner.email), null)
-    second.assertFailed()
-    assert.include(logsOf(second).join('\n'), 'already owns a shop; nothing changed')
+    const second = await createShop(flagsFor(owner.email))
+    second.assertSucceeded()
+    assert.deepEqual(await counts(), {
+      shops: before.shops + 1,
+      agreements: before.agreements + 1,
+      memberships: before.memberships,
+      audits: before.audits + 1,
+    })
+    assert.lengthOf(await db.from('shops').where({ owner_user_id: owner.id, status: 'active' }), 2)
+  })
+
+  test('T-SHOP-007 an owner at the shop limit is refused: {statuses}')
+    .with([
+      { statuses: ['active', 'active', 'active'] as const },
+      { statuses: ['active', 'pending_review', 'suspended'] as const },
+    ])
+    .run(async ({ assert }, { statuses }) => {
+      const owner = await activeOwner()
+      await ownShops(owner.email, statuses)
+      const before = await counts()
+
+      // Refused before any prompt: none is answered.
+      const command = await createShop(flagsFor(owner.email), null)
+      command.assertFailed()
+      const output = logsOf(command).join('\n')
+      assert.include(output, 'at the limit of 3 shops per owner')
+      assert.include(output, 'nothing changed')
+      assert.notInclude(output, 'interactive terminal')
+
+      // The action refuses on its own too, under its locks.
+      await assert.rejects(
+        () => new BootstrapOwnerShop().execute(ownerShopInput(owner.email)),
+        OwnerAtShopLimit
+      )
+      assert.deepEqual(await counts(), before)
+    })
+
+  test('T-SHOP-007 a rejected or closed shop does not count against the limit', async ({
+    assert,
+  }) => {
+    const owner = await activeOwner()
+    await ownShops(owner.email, ['active', 'rejected', 'closed'])
+    for (let n = 0; n < 2; n++) {
+      const command = await createShop(flagsFor(owner.email))
+      command.assertSucceeded()
+    }
+    assert.lengthOf(await db.from('shops').where('owner_user_id', owner.id), 5)
+    const atLimit = await createShop(flagsFor(owner.email), null)
+    atLimit.assertFailed()
+  })
+
+  test('T-SHOP-007 the limit is the platform setting max_shops_per_owner', async ({ assert }) => {
+    const owner = await activeOwner()
+    await ownShops(owner.email, ['active'])
+    // Rolled back with the test.
+    await db
+      .from('platform_settings')
+      .where('key', 'max_shops_per_owner')
+      .update({ value: JSON.stringify(1) })
+    const before = await counts()
+    const command = await createShop(flagsFor(owner.email), null)
+    command.assertFailed()
+    assert.include(logsOf(command).join('\n'), 'at the limit of 1 shops per owner')
     assert.deepEqual(await counts(), before)
   })
 
