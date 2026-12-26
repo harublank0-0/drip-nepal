@@ -3,7 +3,7 @@ import { labelVariants } from '#modules/catalog/domain/variant_labels'
 
 /*
  * T-PERF-004: naming variants takes one pass over their options. The sales report of a year names
- * every size a shop sold; with one pass for each variant, 12,000 sizes kept the web process busy
+ * every size a shop sold; with one pass for each variant, a shop with 4,000 products kept the web process busy
  * for 13 seconds, and every other visitor waited (docs/audit/FINDINGS.md, PA-16).
  */
 const option = (id: string, name: string, label: string) => ({ variant_id: id, name, label })

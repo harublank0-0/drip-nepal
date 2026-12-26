@@ -21,7 +21,7 @@ WITH scope AS MATERIALIZED (
   SELECT shop_order_id,
          SUM(line_subtotal_minor) AS subtotal, SUM(discount_minor) AS discount,
          SUM(commission_minor) AS commission,
-         -- A(k) of docs/05 §4.7: what the rejected units cost, rounded half up once per line.
+         -- A(c) of docs/05 §3.2: what the rejected units cost, rounded half up once per line.
          SUM((2 * line_total_minor * rejected_quantity + quantity) / (2 * quantity)) AS rejected
     FROM items
    GROUP BY shop_order_id

@@ -46,10 +46,12 @@ import { publishedTee } from '#tests/support/storefront_products'
  * and its answer, the courier's updates, delivery, a failed try, the way back, the cash, and completion. Most
  * are refused, since an order can only go one way; a refusal must be a `DomainError` and change nothing.
  * After each round every rule holds for both shops. One shop ships its parcels itself, the other
- * books them with a scripted courier.
+ * books them with a scripted courier. A few orders of each shop walk a fixed way beside the crowd
+ * (`ROUTES`), so every run has orders that were delivered and paid, sent back, rejected and cancelled.
  *
- * The draws come from a seed, printed when a run fails; `MONEY_SEED=<n>` repeats it (the interleaving of
- * the calls is still the machine's).
+ * The draws come from a seed, printed when a run fails; `MONEY_SEED=<n>` repeats them. Each order and
+ * step has a generator of its own, so what the machine runs first does not change a draw; which of
+ * two calls wins is still the machine's.
  *
  * The second test breaks each rule on purpose, in a transaction that is rolled back, so a rule that
  * could not see its fault would fail here.
@@ -70,9 +72,11 @@ function random(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+type Chance = () => number
 const draw = random(SEED)
-const below = (limit: number) => Math.floor(draw() * limit)
-const pick = <T>(from: readonly T[]) => from[below(from.length)]
+const ownChance = (): Chance => random(Math.floor(draw() * 4294967296))
+const below = (limit: number, chance: Chance) => Math.floor(chance() * limit)
+const pick = <T>(from: readonly T[], chance: Chance) => from[below(from.length, chance)]
 
 type Shop = { w: World; variants: string[]; courier: Courier | null }
 type Courier = { accountId: string; addressId: string; origin: string; destination: string }
@@ -171,12 +175,17 @@ async function newBuyer(): Promise<Buyer> {
 
 // A cart of one to four lines of one or both shops, placed for what its prices add up to; the number, or null
 // when it lost the race for the stock.
-async function placeOne(shops: Shop[]): Promise<{ number: string; buyer: Buyer } | null> {
+async function placeOne(
+  shops: Shop[],
+  chance: Chance
+): Promise<{ number: string; buyer: Buyer } | null> {
   const buyer = await newBuyer()
-  const from = draw() < 0.5 ? shops : [pick(shops)]
+  const from = chance() < 0.5 ? shops : [pick(shops, chance)]
   const wanted = new Map<string, number>()
   for (const shop of from) {
-    for (let line = 0; line <= below(2); line++) wanted.set(pick(shop.variants), 1 + below(3))
+    for (let line = 0; line <= below(2, chance); line++) {
+      wanted.set(pick(shop.variants, chance), 1 + below(3, chance))
+    }
   }
   for (const [variantId, quantity] of wanted) {
     try {
@@ -246,7 +255,9 @@ const NO_STEP_DETAILS = {
   items: null,
 }
 
-type Step = (order: ShopOrder, courier: FakeCourier) => Promise<unknown>
+// A step that found nothing to do says so; it is not counted as one that ran.
+const NOTHING_TO_DO = Symbol('nothing to do')
+type Step = (order: ShopOrder, courier: FakeCourier, chance: Chance) => Promise<unknown>
 const reached = new Map<string, number>()
 
 const fulfil =
@@ -265,8 +276,8 @@ const fulfil =
 
 const rejectUnits =
   (some: boolean): Step =>
-  (order) => {
-    const line = pick(order.items)
+  (order, _courier, chance) => {
+    const line = pick(order.items, chance)
     return rejectShopOrder(
       {
         shopId: order.shop.w.shop.shopId,
@@ -309,10 +320,10 @@ const EARLY: Record<string, Step> = {
       { actor: vendor(order.shop), idempotency: null, present: () => null }
     ),
   'reject some': rejectUnits(true),
-  'reject all': (order, courier) =>
-    (draw() < 0.3 ? rejectUnits(false) : EARLY.accept)(order, courier),
-  'cancel': (order, courier) =>
-    draw() < 0.4
+  'reject all': (order, courier, chance) =>
+    (chance() < 0.3 ? rejectUnits(false) : EARLY.accept)(order, courier, chance),
+  'cancel': (order, courier, chance) =>
+    chance() < 0.4
       ? cancelShopOrderByCustomer(
           {
             orderNumber: order.orderNumber,
@@ -322,7 +333,7 @@ const EARLY: Record<string, Step> = {
           },
           { requestId: null, idempotency: null }
         )
-      : EARLY.accept(order, courier),
+      : EARLY.accept(order, courier, chance),
 }
 
 const BY_SHOP: Record<string, Step> = {
@@ -350,12 +361,12 @@ const BY_COURIER: Record<string, Step> = {
     ),
   'courier answers': async (order) => {
     const parcel = await liveParcel(order)
-    if (!parcel) return
+    if (!parcel?.id || parcel.external_shipment_id) return NOTHING_TO_DO
     await bookCourierShipmentJob({ shipment_id: parcel.id, shop_id: parcel.shop_id }, FIRST_TRY)
   },
-  'courier update': async (order, courier) => {
+  'courier update': async (order, courier, chance) => {
     const parcel = await liveParcel(order)
-    if (!parcel?.external_shipment_id) return
+    if (!parcel?.external_shipment_id) return NOTHING_TO_DO
     const id = parcel.external_shipment_id as string
     // One more label than the courier gave before, in its order; a quarter of the parcels go back.
     const known = courier.script.history.get(id) ?? []
@@ -363,7 +374,7 @@ const BY_COURIER: Record<string, Step> = {
       known.length < 2
         ? LABELS[known.length]
         : known.length === 2
-          ? LABELS[2 + +(draw() < 0.25)]
+          ? LABELS[2 + +(chance() < 0.25)]
           : null
     if (next) courier.script.history.set(id, [...known, reading(id, next, 60 - known.length)])
     courier.script.detail.set(id, { ...NO_RETURN, externalShipmentId: id })
@@ -376,27 +387,78 @@ const BY_COURIER: Record<string, Step> = {
 
 const LATE: Record<string, Step> = {
   'collect': cash('collected'),
-  'no cash': (order, courier) =>
-    (draw() < 0.3 ? cash('not_collected') : LATE.collect)(order, courier),
+  'no cash': (order, courier, chance) =>
+    (chance() < 0.3 ? cash('not_collected') : LATE.collect)(order, courier, chance),
   'send back': fulfil('returning'),
-  'back at the shop': async (order) => {
+  'back at the shop': async (order, courier, chance) => {
     const parcel = await liveParcel(order)
-    if (parcel?.status !== 'returning') return
+    if (parcel?.status !== 'returning') return NOTHING_TO_DO
     const carried = await db.from('shipment_items').where('shipment_id', parcel.id)
     return fulfil('returned_to_origin', {
       note: 'One came back torn',
       items: carried.map((line) => ({
         orderItemId: line.order_item_id,
-        restockQuantity: below(line.quantity + 1),
+        restockQuantity: below(line.quantity + 1, chance),
       })),
-    })(order, null as never)
+    })(order, courier, chance)
   },
 }
 
-function stepsFor(order: ShopOrder, round: number): [string, Step][] {
+type Route = { end: string; draws: number; steps: string[] }
+// The fixed ways, one step a round. `draws` stands in for every draw: 0 takes the rare branch (reject,
+// cancel), 0.99 the usual one. `end` is the shop order's status and its cash at the end.
+const ROUTES: { bySelf: Route[]; byCourier: Route[] } = {
+  bySelf: [
+    {
+      end: 'completed collected',
+      draws: 0.99,
+      steps: ['accept', 'pack', 'ship', 'deliver', 'collect'],
+    },
+    {
+      end: 'completed collected',
+      draws: 0.99,
+      steps: ['accept', 'pack', 'ship', 'fail', 'try again', 'deliver', 'collect'],
+    },
+    {
+      end: 'cancelled not_collected',
+      draws: 0.99,
+      steps: ['accept', 'pack', 'ship', 'fail', 'send back', 'back at the shop'],
+    },
+    { end: 'rejected cancelled', draws: 0, steps: ['reject all'] },
+    { end: 'cancelled cancelled', draws: 0, steps: ['cancel'] },
+  ],
+  byCourier: [
+    {
+      end: 'completed collected',
+      draws: 0.99,
+      steps: [
+        'accept',
+        'book',
+        'courier answers',
+        'courier update',
+        'courier update',
+        'courier update',
+        'collect',
+      ],
+    },
+  ],
+}
+
+type Drawn = { name: string; order: ShopOrder; step: Step; chance: Chance }
+
+function stepsFor(order: ShopOrder, round: number, route: Route | undefined): Drawn[] {
   const middle = order.shop.courier ? BY_COURIER : BY_SHOP
+  if (route) {
+    const name = route.steps[round]
+    if (!name) return []
+    const step = { ...EARLY, ...middle, ...LATE }[name]
+    return [{ name, order, step, chance: () => route.draws }]
+  }
   const pools = round < 2 ? [EARLY] : round < 5 ? [EARLY, middle, middle] : [middle, middle, LATE]
-  return Array.from({ length: 2 + below(2) }, () => pick(Object.entries(pick(pools))))
+  return Array.from({ length: 2 + below(2, draw) }, () => {
+    const [name, step] = pick(Object.entries(pick(pools, draw)), draw)
+    return { name, order, step, chance: ownChance() }
+  })
 }
 
 type Client = TransactionClientContract | typeof db
@@ -443,25 +505,34 @@ test.group('T-PAY-012 money and units after any life of an order', (group) => {
     const context = `MONEY_SEED=${SEED}`
     assert.deepEqual(await broken(db, shops), [], `${context} before`)
 
-    const placed: { number: string; buyer: Buyer }[] = []
+    const placed: { number: string; buyer: Buyer; route?: Route }[] = []
+    // Before the crowd, so the stock is there: the last size, which has the most.
+    for (const shop of shops) {
+      for (const route of shop.courier ? ROUTES.byCourier : ROUTES.bySelf) {
+        placed.push({ ...(await placeOne([shop], () => 0.99))!, route })
+      }
+    }
+    const walking = placed.length
     for (const result of await Promise.allSettled(
-      Array.from({ length: ORDERS }, () => placeOne(shops))
+      Array.from({ length: ORDERS }, () => placeOne(shops, ownChance()))
     )) {
       if (result.status === 'fulfilled') {
         if (result.value) placed.push(result.value)
       } else if (!(result.reason instanceof DomainError)) throw result.reason
     }
-    assert.isAbove(placed.length, 5, `${context}: orders placed`)
+    assert.isAbove(placed.length - walking, 5, `${context}: orders placed`)
     assert.deepEqual(await broken(db, shops), [], `${context} after the orders`)
 
     const orders: ShopOrder[] = []
-    for (const { number, buyer } of placed) {
+    const routes = new Map<string, Route>()
+    for (const { number, buyer, route } of placed) {
       const rows = await db
         .from('shop_orders as so')
         .join('orders as o', 'o.id', 'so.order_id')
         .where('o.number', number)
         .select('so.id', 'so.number', 'so.shop_id')
       for (const row of rows) {
+        if (route) routes.set(row.id, route)
         orders.push({
           id: row.id,
           number: row.number,
@@ -477,15 +548,15 @@ test.group('T-PAY-012 money and units after any life of an order', (group) => {
     }
 
     for (let round = 0; round < ROUNDS; round++) {
-      const steps = orders.flatMap((order) =>
-        stepsFor(order, round).map(([name, step]) => ({ name, order, step }))
+      const steps = orders.flatMap((order) => stepsFor(order, round, routes.get(order.id)))
+      const results = await Promise.allSettled(
+        steps.map(({ order, step, chance }) => step(order, courier, chance))
       )
-      // The draws inside a step are made as it starts, so the order of the list is the order of the draws.
-      const results = await Promise.allSettled(steps.map(({ order, step }) => step(order, courier)))
       for (const [index, result] of results.entries()) {
         const { name, order } = steps[index]
-        if (result.status === 'fulfilled') reached.set(name, (reached.get(name) ?? 0) + 1)
-        else if (!(result.reason instanceof DomainError)) {
+        if (result.status === 'fulfilled') {
+          if (result.value !== NOTHING_TO_DO) reached.set(name, (reached.get(name) ?? 0) + 1)
+        } else if (!(result.reason instanceof DomainError) || routes.has(order.id)) {
           throw new Error(`${context} round ${round} ${order.number} ${name}`, {
             cause: result.reason,
           })
@@ -510,17 +581,17 @@ test.group('T-PAY-012 money and units after any life of an order', (group) => {
       assert.deepEqual(await broken(db, shops), [], `${context} after round ${round}`)
     }
 
-    // The draw is worth something only if the orders ended in many ways.
-    const ends = await db
-      .from('shop_orders as so')
-      .join('payments as p', 'p.shop_order_id', 'so.id')
-      .whereIn(
-        'so.id',
-        orders.map((order) => order.id)
-      )
-      .distinct('so.status', 'p.status as cash')
-    assert.isAtLeast(ends.length, 4, `${context}: ${JSON.stringify(ends)}`)
-    assert.isAtLeast(reached.size, 10, `${context}: ${JSON.stringify([...reached])}`)
+    // The orders of the fixed ways came to their ends, so the rules were held against each of them.
+    for (const [id, route] of routes) {
+      const end = await db
+        .from('shop_orders as so')
+        .join('payments as p', 'p.shop_order_id', 'so.id')
+        .where('so.id', id)
+        .select('so.status', 'p.status as cash')
+        .firstOrFail()
+      assert.equal(`${end.status} ${end.cash}`, route.end, `${context}: ${route.steps.join(', ')}`)
+    }
+    assert.isAtLeast(reached.size, 14, `${context}: ${JSON.stringify([...reached])}`)
   }).timeout(300_000)
 
   test('T-PAY-012 each rule sees its own fault', async ({ assert }) => {
