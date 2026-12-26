@@ -367,6 +367,18 @@ async function replay(
         return hold(reading, 'cod_collected')
       const key = statuses.length > 1 ? `${reading.event_key}#${index + 1}` : reading.event_key
       current = await applyStatus(trx, current, to, reading, key, requestId, steps)
+      // The shop is owed the cash we told the courier to collect. The parcel is delivered all the
+      // same; a person compares the two before the shop records the cash (05 §6.3, T-FUL-108).
+      if (to === 'delivered' && detail !== null && detail !== 'unavailable') {
+        const told = Number(current.cod_amount_minor)
+        if (detail.codAmountMinor !== null && detail.codAmountMinor !== told) {
+          raiseAlert(
+            'courier.cod_amount_differs',
+            { shipment_id: shipmentId, told_minor: told, courier_minor: detail.codAmountMinor },
+            trx
+          )
+        }
+      }
       // As the shop's own `delivered` (05 §6.3): with the cash not recorded, the shop is
       // reminded in 24 hours (R1-S part 6e-ii).
       if (to === 'delivered') {

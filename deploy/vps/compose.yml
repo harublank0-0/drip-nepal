@@ -57,6 +57,7 @@ services:
       - ${ENV_DIR:?}/keys.env
       - ${ENV_DIR:?}/runtime.env
       - ${ENV_DIR:?}/mail.env
+      - ${ENV_DIR:?}/worker.env
     environment:
       RUN_MIGRATIONS: 'false'
       DB_POOL_MAX: '4'

@@ -27,6 +27,7 @@ import {
 import { autoComplete } from '#modules/orders/jobs/auto_complete'
 import { sendCodOutcomeReminder } from '#modules/orders/jobs/cod_outcome_reminder'
 import type { JobEnvelope, JobPayloads, QueueName } from '#modules/platform/jobs'
+import { heartbeat } from '#modules/platform/jobs/heartbeat'
 import { purgeIdempotencyKeys } from '#modules/platform/jobs/purge_idempotency_keys'
 
 /*
@@ -90,9 +91,13 @@ export const JOB_HANDLERS: { [Q in QueueName]?: Handler<Q> } = {
   'messaging.purge_expired': (_payload, attempt) => purgeExpiredChats(attempt.requestId),
   // The answers no request can replay any more (docs/06 §7.6).
   'platform.purge_idempotency_keys': (_payload, attempt) => purgeIdempotencyKeys(attempt.requestId),
+  // "The worker is alive", to a monitor outside (docs/11 §7.2).
+  'platform.heartbeat': () => heartbeat(),
 }
 
 export const JOB_SCHEDULES: { queue: QueueName; cron: string; data: object }[] = [
+  // Every 5 minutes (docs/03 §9, 11 §7.2).
+  { queue: 'platform.heartbeat', cron: '*/5 * * * *', data: {} },
   { queue: 'orders.poll_courier_statuses', cron: '*/30 * * * *', data: {} },
   { queue: 'orders.poll_courier_comments', cron: '*/10 * * * *', data: {} },
   { queue: 'orders.sweep_courier_bookings', cron: '*/5 * * * *', data: {} },

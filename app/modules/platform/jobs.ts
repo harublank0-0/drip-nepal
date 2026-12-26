@@ -26,6 +26,8 @@ export const JOB_APP_ROLE = 'dripnepal_app'
 export interface JobPayloads {
   // Hourly at :05 (docs/06 §7.6; `jobs/purge_idempotency_keys.ts`).
   'platform.purge_idempotency_keys': Record<string, never>
+  // Every 5 minutes (docs/11 §7.2; `jobs/heartbeat.ts`).
+  'platform.heartbeat': Record<string, never>
 }
 export type QueueName = keyof JobPayloads & string
 
@@ -138,7 +140,11 @@ const TOKEN_RETENTION = { deleteAfterSeconds: 86_400, retentionSeconds: 604_800 
 export type QueueSettings = Omit<
   Queue,
   'name' | 'policy' | 'partition' | 'deadLetter' | 'heartbeatSeconds'
-> & { policy?: 'stately' }
+> & {
+  policy?: 'stately'
+  // Only `platform.heartbeat`: a ping that failed is of no use later (docs/11 §8.2).
+  deadLetter?: false
+}
 
 // Queues declared in `JobPayloads`; tests name their own `t_<test id>.*` queues and create them.
 export type ApplicationQueueName = Exclude<QueueName, `t_${string}`>
@@ -207,6 +213,8 @@ export const JOB_QUEUES = {
   'messaging.purge_expired': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
   // 03 §9: hourly, 3 retries; batches of 1,000 keys, each its own short transaction, so 15 minutes.
   'platform.purge_idempotency_keys': { ...QUEUE_DEFAULTS, retryLimit: 3, expireInSeconds: 900 },
+  // 03 §9: no retry and no dead-letter queue; the next ping is 5 minutes away.
+  'platform.heartbeat': { ...QUEUE_DEFAULTS, retryLimit: 0, deadLetter: false },
 } satisfies Record<ApplicationQueueName, QueueSettings>
 
 export const deadLetterQueue = (queue: string) => `dlq.${queue}`
@@ -219,7 +227,7 @@ export const deadLetterQueue = (queue: string) => `dlq.${queue}`
  * - `discard`: a sweeper or the next scheduled run re-sends the work, so a
  *   redrive could only repeat it (a courier booking, a poll).
  * A queue joins with its rule; `satisfies` makes a queue of `JOB_QUEUES`
- * without one a type error. `refunds.execute`, whose dead letters are
+ * without one a type error, but for `platform.heartbeat`, which has no dead letters. `refunds.execute`, whose dead letters are
  * handled job by job (docs/11 §8.3 step 4), adds that mode when it joins.
  */
 export type DeadLetterRule = 'redrive' | 'discard'
@@ -252,7 +260,7 @@ export const DEAD_LETTER_RULES = {
   'messaging.message_waiting': 'redrive',
   'messaging.purge_expired': 'discard',
   'platform.purge_idempotency_keys': 'discard',
-} as const satisfies Record<ApplicationQueueName, DeadLetterRule>
+} as const satisfies Record<Exclude<ApplicationQueueName, 'platform.heartbeat'>, DeadLetterRule>
 
 /*
  * Creates each queue of `queues` and its dead-letter queue, or updates
@@ -267,14 +275,18 @@ export async function ensureQueues(
   queues: Record<string, QueueSettings> = JOB_QUEUES
 ) {
   for (const [name, options] of Object.entries(queues)) {
+    const { policy, deadLetter, ...rest } = options
     const dlq = deadLetterQueue(name)
-    const parking: QueueSettings = {}
-    if (options.retentionSeconds !== undefined) parking.retentionSeconds = options.retentionSeconds
-    // `updateQueue` refuses an empty update, so a dead-letter queue with defaults is left as it is.
-    if (!(await boss.getQueue(dlq))) await boss.createQueue(dlq, parking)
-    else if (Object.keys(parking).length > 0) await boss.updateQueue(dlq, parking)
-    const { policy, ...rest } = options
-    const settings = { ...rest, deadLetter: dlq }
+    if (deadLetter !== false) {
+      const parking: Omit<Queue, 'name'> = {}
+      if (options.retentionSeconds !== undefined) {
+        parking.retentionSeconds = options.retentionSeconds
+      }
+      // `updateQueue` refuses an empty update, so a dead-letter queue with defaults is left as it is.
+      if (!(await boss.getQueue(dlq))) await boss.createQueue(dlq, parking)
+      else if (Object.keys(parking).length > 0) await boss.updateQueue(dlq, parking)
+    }
+    const settings = deadLetter === false ? rest : { ...rest, deadLetter: dlq }
     const existing = await boss.getQueue(name)
     if (!existing) {
       await boss.createQueue(name, policy ? { ...settings, policy } : settings)

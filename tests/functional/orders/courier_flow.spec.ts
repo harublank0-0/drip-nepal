@@ -1009,6 +1009,43 @@ test.group('T-FUL-108 replay, the return check and holds', (group) => {
     assert.isNotNull(delivered.return_window_ends_at)
   })
 
+  test('T-FUL-108 a delivery for which the courier holds another cash amount is recorded, and staff are alerted once with both amounts', async ({
+    assert,
+  }) => {
+    for (const { courierMinor, alerts } of [
+      { courierMinor: 110000, alerts: [] },
+      { courierMinor: null, alerts: [] },
+      { courierMinor: 99900, alerts: [{ told_minor: 110000, courier_minor: 99900 }] },
+    ]) {
+      const { world, externalId } = await bookedWorld(courier)
+      courier.script.history.set(externalId, [
+        reading(externalId, 'Pickup Complete', 20),
+        reading(externalId, 'Delivered', 10),
+      ])
+      courier.script.detail.set(externalId, {
+        ...NO_RETURN,
+        externalShipmentId: externalId,
+        codAmountMinor: courierMinor,
+      })
+      await deliverCallback(world, externalId, 'delivery_completed')
+      const lines = await captureLogs(async () => {
+        assert.equal(await processLatest(world), 'replayed')
+        // A second run reads the same delivery and says nothing more.
+        await processLatest(world)
+      })
+      assert.equal(await pick(shipment(world.shipmentId), 'status'), 'delivered')
+      assert.deepEqual(
+        lines
+          .filter((line) => line.fields.alert === 'courier.cod_amount_differs')
+          .map(({ fields }) => ({
+            told_minor: fields.told_minor,
+            courier_minor: fields.courier_minor,
+          })),
+        alerts
+      )
+    }
+  })
+
   test('T-FUL-108 an unknown label is held and stops the replay until staff close it', async ({
     assert,
   }) => {

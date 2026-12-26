@@ -38,6 +38,7 @@ Supporting material:
 - [reviews/consistency-review.md](reviews/consistency-review.md): how the documents were checked against each other, the decisions made and what is still open.
 - [reviews/audit-2-low-findings.md](reviews/audit-2-low-findings.md): low-severity findings of the data-model audit, fixed when their section is next worked on.
 - [audits/engineering-audit.md](audits/engineering-audit.md): the running audit of the code, from 2026-12-23: findings, fixes and what is left.
+- [audit/](audit/AUDIT_PLAN.md): the production readiness audit of 2026-12-26: the plan, the findings, and [whether the shop can open](audit/PRODUCTION_READINESS.md).
 
 All documents passed the consistency review of 2026-09-30 to 2026-10-04. Documents 04, 04a, 05 and 07 were also deep-audited before it.
 

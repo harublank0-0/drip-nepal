@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react'
 import type { InertiaProps } from '~/types'
+import { PageSeo } from '~/components/seo/page_seo'
 import {
   LegalDocumentArticle,
   type LegalDocumentView,
@@ -13,12 +14,14 @@ import {
  */
 type Props = InertiaProps<{
   legal_document: LegalDocumentView
+  seo: { canonical: string }
 }>
 
-export default function LegalDocument({ legal_document }: Props) {
+export default function LegalDocument({ legal_document, seo }: Props) {
   return (
     <>
       <Head title={legal_document.title} />
+      <PageSeo canonical={seo.canonical} noindex={false} />
       <LegalDocumentArticle view={legal_document} />
     </>
   )

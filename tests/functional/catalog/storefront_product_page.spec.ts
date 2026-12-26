@@ -6,7 +6,12 @@ import { world } from '#tests/support/catalog'
 import { headTagsOf, ogUrlsOf } from '#tests/support/inertia_pages'
 import { useJobBoss } from '#tests/support/jobs'
 import { setShopStatus } from '#tests/support/shops'
-import { act, publishedPlain, publishedTee } from '#tests/support/storefront_products'
+import {
+  act,
+  configureShipping,
+  publishedPlain,
+  publishedTee,
+} from '#tests/support/storefront_products'
 
 /*
  * The storefront product page (docs/08 §2.2, §11.2; ADR-0017 decisions 1,
@@ -83,6 +88,8 @@ test.group('T-UI-048 the storefront product page', (group) => {
   test('T-UI-048 the page renders the product, its canonical URL and its offer', async ({
     assert,
   }) => {
+    // What another shop delivers, and for how much, is on none of this shop's pages (T-SEC-001).
+    await configureShipping(await world())
     const w = await world()
     const made = await publishedPlain(w, { priceMinor: 199900 })
     const path = canonicalOf('organic-cotton-crew-tee', made.publicId)

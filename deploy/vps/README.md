@@ -30,10 +30,22 @@ edit in it), `env` holds the secrets and `deployed` names the commit of the last
    lifecycle rule on the backup bucket. Then add to `crontab -e` (the times are the host's: check
    with `timedatectl` that it runs in UTC; 22:45 UTC is 04:30 in Nepal):
    `45 22 * * * cd /srv/dripnepal/app/deploy/vps && APP_RELEASE=cron ENV_DIR=/srv/dripnepal/env docker compose run --rm -T backup 2>&1 | logger -t dripnepal-backup`
-8. Test sign-up, a photo upload, an email and an order; only then turn checkout on in `/admin/settings`.
+8. Be told when something breaks: put a heartbeat monitor's address in `env/worker.env` (every 5 minutes, 5 minutes of grace) and
+   run `deploy.sh` again, and a Slack webhook in `env/alerts.env`. Then add to `crontab -e`:
+   `*/5 * * * * ENV_DIR=/srv/dripnepal/env /srv/dripnepal/app/deploy/vps/alerts.sh 2>&1 | logger -t dripnepal-alerts`
+   Try it: `deploy/vps/alerts.sh --test` sends one message. Point an uptime monitor at
+   `https://dripnepal.com/health/ready` too.
+9. Test sign-up, a photo upload, an email and an order; only then turn checkout on in `/admin/settings`.
 
 Keep a copy of `env/keys.env` in a password manager. A backup cannot be read back into a working
 shop without it, and a lost server takes the file with it.
+
+## What the alerts say
+
+`alerts.sh` reads the last minutes of the `web` and `worker` logs and sends the names of the alerts of
+[docs/11 §9.7](../../docs/11-deployment-and-operations.md#97-alert-rules) with how many there were, the number of other
+errors, and the jobs that gave up (`dlq.*`). A message holds names and numbers only, never a customer's details or an ID:
+those are in `docker logs`. Nothing is sent while nothing is wrong, so it does not say that the server is up; the uptime monitor does.
 
 ## Later releases
 

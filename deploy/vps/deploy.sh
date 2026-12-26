@@ -46,6 +46,13 @@ need app.env S3_ENDPOINT S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY
 need mail.env SMTP_HOST SMTP_USERNAME SMTP_PASSWORD MAIL_FROM_ADDRESS
 need tunnel.env TUNNEL_TOKEN
 grep -q '^//npm.pkg.github.com/:_authToken=.' "$ENV_DIR/npmrc" || fail "no token in $ENV_DIR/npmrc"
+for pair in "worker.env HEARTBEAT_URL" "alerts.env ALERT_WEBHOOK_URL"; do
+  read -r file name <<< "$pair"
+  grep -qsE "^$name=['\"]?https://." "$ENV_DIR/$file" ||
+    echo "WARNING: no https address for $name in $ENV_DIR/$file: nobody is told when something breaks (deploy/vps/README.md)" >&2
+done
+# A server that was set up before it had this file runs without a heartbeat.
+[ -e "$ENV_DIR/worker.env" ] || install -m 600 /dev/null "$ENV_DIR/worker.env"
 grep -qE '^SUPPORT_(EMAIL|PHONE)=.' "$ENV_DIR/app.env" || fail "set SUPPORT_EMAIL or SUPPORT_PHONE"
 
 echo "deploying $(git log -1 --format='%h %s')"
@@ -89,6 +96,22 @@ SQL
 
 docker compose up -d --wait web
 docker compose up -d worker caddy cloudflared
+# The worker has no port to ask (docs/11 §7.2), so its own line says that it runs. Without it no
+# email, text or courier booking leaves, while the site looks well.
+worker_runs() {
+  local id status since
+  id=$(docker compose ps -q worker) && [ -n "$id" ] || return 1
+  read -r status since <<< "$(docker inspect -f '{{.State.Status}} {{.State.StartedAt}}' "$id")"
+  [ "$status" = running ] || return 1
+  # The same commit again leaves the worker as it was, and its log may have lost the line since.
+  if [ "$(date -d "$since" +%s)" -lt "$(date -d '10 minutes ago' +%s)" ]; then return 0; fi
+  docker compose logs --no-log-prefix --since "$since" worker 2>&1 | grep 'worker started' > /dev/null
+}
+for try in $(seq 1 "${WORKER_WAIT_S:-60}"); do
+  if worker_runs; then break; fi
+  [ "$try" -lt "${WORKER_WAIT_S:-60}" ] || fail "the site runs, but the worker does not start: see 'docker logs dripnepal-worker-1'"
+  sleep 1
+done
 # Caddy reads its file at start, so a changed one needs this.
 docker compose restart caddy
 docker compose ps
