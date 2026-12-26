@@ -102,14 +102,16 @@ test.group('T-OPS-037 the alerts of the server', (group) => {
     assert.include(refused.stderr, 'the message could not be sent')
     assert.equal(await read('alerted'), '2026-12-26T10:00:00Z\n')
     await rm(file('refuse'))
-    assert.equal((await alerts()).code, 0)
+    const sent = await alerts()
+    assert.equal(sent.code, 0)
     assert.include((await read('curl.args'))!, 'mfa_lockout x1')
   })
 
   test('T-OPS-037 without an address it stops, and --test sends one message', async ({
     assert,
   }) => {
-    assert.equal((await alerts('--test')).code, 0)
+    const tried = await alerts('--test')
+    assert.equal(tried.code, 0)
     assert.include((await read('curl.args'))!, 'a test of the alerts')
     await writeFile(file('env/alerts.env'), 'ALERT_WEBHOOK_URL=\n')
     const refused = await alerts()
