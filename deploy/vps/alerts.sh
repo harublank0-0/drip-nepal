@@ -41,15 +41,20 @@ lines=$(docker compose logs --no-log-prefix --no-color --since "$since" --until 
 names=$(grep -oE '"alert":"[a-z0-9_.]+"' <<< "$lines" | cut -d'"' -f4 | sort | uniq -c |
   awk '{ printf "%s%s x%s", sep, $2, $1; sep = ", " }') || true
 errors=$(grep -E '"level":(50|60)' <<< "$lines" | grep -cv '"event":"alert"') || true
+# While the database is down the log part still goes out; this file keeps where the queues were left.
+queues_since=$(cat "$MARK.queues" 2> /dev/null) || true
+[[ $queues_since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || queues_since=$since
+queues_done=yes
 dead=$(docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d dripnepal_production -tAc \
   "SELECT string_agg(name || ' x' || n, ', ' ORDER BY name) FROM (
      SELECT name, count(*) AS n FROM pgboss.job
-      WHERE name LIKE 'dlq.%' AND created_on >= '$since' AND created_on < '$now' GROUP BY name) AS d") ||
-  dead='unknown, the database does not answer'
+      WHERE name LIKE 'dlq.%' AND created_on >= '$queues_since' AND created_on < '$now' GROUP BY name) AS d") ||
+  { queues_done=no; dead='unknown, the database does not answer'; }
 
 text=''
 [ -z "$names" ] || text="$names. "
 [ -z "$dead" ] || text="${text}Jobs that gave up: $dead. "
 [ "${errors:-0}" -eq 0 ] || text="${text}Other errors: $errors. "
 [ -z "$text" ] || send "${text}Look in: docker logs dripnepal-web-1, dripnepal-worker-1"
+if [ $queues_done = yes ]; then rm -f "$MARK.queues"; else echo "$queues_since" > "$MARK.queues"; fi
 echo "$now" > "$MARK.new" && mv "$MARK.new" "$MARK"

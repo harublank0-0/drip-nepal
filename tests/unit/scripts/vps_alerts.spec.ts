@@ -112,12 +112,19 @@ test.group('T-OPS-037 the alerts of the server', (group) => {
   }) => {
     await writeFile(file('logs'), JSON.stringify(LINES[1]))
     await writeFile(file('down'), '')
+    await writeFile(file('alerted'), '2026-12-26T10:00:00Z\n')
     const sent = await alerts()
     assert.equal(sent.code, 0)
     assert.include(
       (await read('curl.args'))!,
       'mfa_lockout x1. Jobs that gave up: unknown, the database does not answer. '
     )
+    // The jobs of that time are asked for once it answers again, and only then.
+    await rm(file('down'))
+    await alerts()
+    assert.lengthOf((await read('docker.args'))!.match(/>= '2026-12-26T10:00:00Z'/g)!, 2)
+    await alerts()
+    assert.lengthOf((await read('docker.args'))!.match(/>= '2026-12-26T10:00:00Z'/g)!, 2)
   })
 
   test('T-OPS-037 a mark that was cut short does not stop the alerts', async ({ assert }) => {
