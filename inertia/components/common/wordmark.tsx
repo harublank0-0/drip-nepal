@@ -2,7 +2,7 @@ import { t } from '~/lib/i18n'
 
 /*
  * The wordmark (docs/08 §1.1, §5.3): the brand name (`common.brand`,
- * "DripNepal") in capitals in the display face, its first word bold and the
+ * "DripNepal") in capitals in the brand face, its first word bold and the
  * rest light, so the one-word name still reads as two parts without a space.
  * The visible letters are decoration; the name is given once as text to
  * assistive technology by the element that wraps it, or hidden with the
@@ -24,7 +24,7 @@ export function Wordmark({
 }) {
   const [first, ...rest] = words()
   return (
-    <span aria-hidden="true" className={`font-display uppercase ${className}`}>
+    <span aria-hidden="true" className={`font-brand uppercase ${className}`}>
       <span className="font-bold">{first}</span>
       <span className={secondClassName}>{rest.join('')}</span>
     </span>
@@ -36,7 +36,7 @@ export function Wordmark({
 export function Monogram({ className = '' }: { className?: string }) {
   const [first, ...rest] = words()
   return (
-    <span aria-hidden="true" className={`font-display uppercase ${className}`}>
+    <span aria-hidden="true" className={`font-brand uppercase ${className}`}>
       <span className="font-bold">{first[0]}</span>
       <span className={ON_PAGE}>{rest.map((word) => word[0]).join('')}</span>
     </span>

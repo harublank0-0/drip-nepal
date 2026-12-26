@@ -5,6 +5,7 @@ import { MediaPlate } from '~/components/catalog/media_plate'
 import { PriceTag } from '~/components/catalog/price_tag'
 import { useStorefront } from '~/hooks/use_storefront'
 import { t } from '~/lib/i18n'
+import { cn } from '~/lib/utils'
 
 export type ListingCard = {
   public_id: string
@@ -25,8 +26,9 @@ export type ListingCard = {
  * A product on a listing (docs/08 §4.3 `ProductCard`): the whole card is one
  * link to the product page; the photo sits on the 4:5 `MediaPlate` so the
  * grid does not move while it loads (§10.4), with the brand (or the shop, except on the
- * shop's own page), the title and the price below it. Over it only the mustard tag of a reduced
- * or newly listed product (`productTag`, sent by the server); nothing appears only on hover. A
+ * shop's own page), the title and the price below it. Over it only the tag of a reduced
+ * (mustard) or newly listed product (`productTag`, sent by the server); nothing appears only on
+ * hover, where the photo grows a little inside its plate. A
  * sale price is crimson (`PriceTag`). A sold out product says so
  * in text, under the price, and its photo is dimmed and grey (`opacity-60
  * grayscale`), so colour is never the only signal. `priority` marks the
@@ -39,7 +41,8 @@ export type ListingCard = {
 export const LISTING_CARD_SIZES =
   '(min-width: 1344px) 240px, (min-width: 1280px) calc((100vw - 384px) / 4), (min-width: 1024px) calc((100vw - 368px) / 3), (min-width: 768px) calc((100vw - 80px) / 3), (min-width: 640px) calc((100vw - 64px) / 3), calc((100vw - 48px) / 2)'
 
-// The mustard tag in the photo's corner; the reduction is read out as words.
+// The tag in the photo's corner: mustard for a reduction, the page's own colour for a new product.
+// The reduction is read out as words.
 function Tag({ tag }: { tag: ProductTag }) {
   let text: ReactNode = t('storefront.card.new')
   if (tag.kind === 'sale') {
@@ -56,7 +59,14 @@ function Tag({ tag }: { tag: ProductTag }) {
       )
   }
   return (
-    <span className="bg-highlight text-highlight-foreground absolute top-2 left-0 px-2 py-0.5 text-xs font-bold">
+    <span
+      className={cn(
+        'absolute top-2.5 left-2.5 rounded-full px-2.5 py-1 text-xs leading-none font-semibold',
+        tag.kind === 'sale'
+          ? 'bg-highlight text-highlight-foreground'
+          : 'bg-background text-foreground'
+      )}
+    >
       {text}
     </span>
   )
@@ -96,11 +106,14 @@ export function ProductCard({
           loading={eager ? 'eager' : 'lazy'}
           priority={priority}
           emptyLabel={t('storefront.product.no_image')}
-          imageClassName={card.in_stock ? undefined : 'opacity-60 grayscale'}
+          imageClassName={cn(
+            'transition-transform duration-500 ease-out group-hover:scale-[1.03]',
+            card.in_stock ? null : 'opacity-60 grayscale'
+          )}
         />
         {card.tag && <Tag tag={card.tag} />}
       </div>
-      <div className="space-y-1 pt-3">
+      <div className="space-y-1 pt-3.5">
         {maker === null && !brandLine ? null : (
           <p
             aria-hidden={maker === null || undefined}
@@ -109,7 +122,7 @@ export function ProductCard({
             {maker}
           </p>
         )}
-        <Title className="line-clamp-2 text-sm font-medium group-hover:underline">
+        <Title className="line-clamp-2 text-sm font-medium underline-offset-4 group-hover:underline">
           {card.title}
         </Title>
         <PriceTag
@@ -128,7 +141,7 @@ export function ProductCard({
   return (
     <Link
       href={paths.product(card.href)}
-      className="group focus-visible:ring-ring ring-offset-background block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+      className="group focus-visible:ring-ring ring-offset-background block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
     >
       {content}
     </Link>

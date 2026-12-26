@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react'
-import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import {
+  BanknoteIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  RotateCcwIcon,
+  TruckIcon,
+  type LucideIcon,
+} from 'lucide-react'
 import { formatNPR } from '@shared/format/money'
 import { t } from '~/lib/i18n'
 
@@ -24,10 +31,21 @@ export type DeliveryZone = {
   est_max_days: number
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: LucideIcon
+  label: string
+  children: ReactNode
+}) {
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 py-3">
-      <dt className="text-muted-foreground">{label}</dt>
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 py-3.5">
+      <dt className="text-muted-foreground flex items-start gap-2">
+        <Icon aria-hidden="true" strokeWidth={1.5} className="mt-0.5 size-4 shrink-0" />
+        {label}
+      </dt>
       <dd className="min-w-0">{children}</dd>
     </div>
   )
@@ -45,9 +63,9 @@ export function ServiceSummary({
   returnPolicy: string
 }) {
   return (
-    <dl className="divide-y border-y text-sm">
+    <dl className="bg-muted/60 divide-y rounded-xl px-4 text-sm">
       {delivery.length > 0 ? (
-        <Row label={t('storefront.product.delivery_heading')}>
+        <Row icon={TruckIcon} label={t('storefront.product.delivery_heading')}>
           <ul className="flex flex-col gap-1">
             {delivery.map((zone) => (
               <li key={zone.zone_code}>
@@ -72,12 +90,12 @@ export function ServiceSummary({
           <p className="text-muted-foreground">{t('storefront.product.delivery_note')}</p>
         </Row>
       ) : null}
-      <Row label={t('storefront.product.payment_heading')}>
+      <Row icon={BanknoteIcon} label={t('storefront.product.payment_heading')}>
         {t('storefront.product.payment_cod')}
         {/* AC-FR-CAT-012-2: the listing says until when an order can be cancelled. */}
         <p className="text-muted-foreground">{t('storefront.product.cancel_note')}</p>
       </Row>
-      <Row label={t('storefront.product.returns_heading')}>
+      <Row icon={RotateCcwIcon} label={t('storefront.product.returns_heading')}>
         {isLong(returnPolicy) ? (
           <details className="group">
             <summary className="focus-visible:outline-ring flex cursor-pointer list-none flex-col items-start gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">

@@ -24,6 +24,7 @@ export function TextField({
   description,
   type = 'text',
   autoComplete,
+  placeholder,
   inputMode,
   autoCapitalize,
   spellCheck,
@@ -37,6 +38,8 @@ export function TextField({
   description?: string
   type?: HTMLInputTypeAttribute
   autoComplete?: string
+  // An example of the value, never the only place a rule is said.
+  placeholder?: string
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
   autoCapitalize?: HTMLAttributes<HTMLInputElement>['autoCapitalize']
   spellCheck?: boolean
@@ -58,6 +61,7 @@ export function TextField({
         type={type}
         value={value}
         autoComplete={autoComplete}
+        placeholder={placeholder}
         inputMode={inputMode}
         autoCapitalize={autoCapitalize}
         spellCheck={spellCheck}

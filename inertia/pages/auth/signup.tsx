@@ -18,10 +18,10 @@ export default function SignUp({ legal_documents }: Props) {
     <>
       <Head title={t('auth.signup.title')} />
       <div className="space-y-6">
-        <header className="space-y-2">
+        <header className="space-y-2 sm:text-center">
           <h1
             tabIndex={-1}
-            className="font-display text-4xl leading-tight font-semibold break-words outline-none"
+            className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none"
           >
             {t('auth.signup.heading')}
           </h1>

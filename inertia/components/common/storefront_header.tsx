@@ -19,8 +19,8 @@ import { cn } from '~/lib/utils'
 
 /*
  * The storefront header (docs/08 §2.7, §1.1; R1-S part 3d-iii-b; redesign 2):
- * one 64 px row on a solid white bar that sticks to the top (no blur, no
- * shadow), in a three-column grid so the brand is centred whatever the sides
+ * one 64 px row on a bar in the page's colour that sticks to the top, a
+ * little of the page showing through it (no shadow), in a three-column grid so the brand is centred whatever the sides
  * hold. The DOM order is the visual order: on the left the main navigation
  * (from `lg`: Men and Women, each with a chevron button opening its
  * categories, `CategoryMenu`) or, on phones, the menu button of `MobileMenu`;
@@ -131,7 +131,7 @@ export function StorefrontHeader() {
         onHero && '-mb-[calc(var(--header-h)+1px)] [@media(scripting:none)]:relative',
         over
           ? 'border-transparent bg-linear-to-b from-black/70 to-transparent bg-origin-border text-white forced-colors:bg-[Canvas] forced-colors:bg-none'
-          : 'bg-background'
+          : 'bg-background/90 supports-[backdrop-filter]:bg-background/80 backdrop-blur-md'
       )}
     >
       <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4 md:px-6 lg:px-8">

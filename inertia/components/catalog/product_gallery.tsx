@@ -90,7 +90,7 @@ export function ProductGallery({
           )
         }
         // Edge to edge on a phone (the layout's 16 px gutters), on the page's grid from `md`.
-        className="-mx-4 md:mx-0 lg:flex-1"
+        className="-mx-4 rounded-none md:mx-0 md:rounded-xl lg:flex-1"
       />
       {media.length > 1 ? (
         <div
@@ -109,7 +109,7 @@ export function ProductGallery({
               tabIndex={index === focus ? 0 : -1}
               aria-pressed={index === shown}
               aria-label={image.alt}
-              className="bg-surface-media aria-pressed:ring-foreground focus-visible:outline-ring aspect-[4/5] w-14 shrink-0 overflow-hidden rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 lg:w-full"
+              className="bg-surface-media aria-pressed:ring-foreground focus-visible:outline-ring aspect-[4/5] w-14 shrink-0 overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:ring-2 lg:w-full"
               onFocus={() => setFocus(index)}
               onClick={() => setShown(index)}
             >

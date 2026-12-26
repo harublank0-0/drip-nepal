@@ -30,7 +30,7 @@ export function ErrorScreen({
       <Head title={title} />
       <h1
         tabIndex={-1}
-        className="font-display text-4xl leading-tight font-semibold text-balance break-words outline-none"
+        className="font-display text-3xl leading-tight font-semibold tracking-tight text-balance break-words outline-none"
       >
         {heading}
       </h1>

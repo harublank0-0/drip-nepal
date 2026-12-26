@@ -363,7 +363,7 @@ export default function ProductPage({ product, selection: linked, seo, chat }: P
               ) : null}
               <h1
                 tabIndex={-1}
-                className="font-display text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+                className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-4xl"
               >
                 {product.title}
               </h1>

@@ -1232,7 +1232,7 @@ export function CheckoutScreen({
       <div ref={scope} className={cn('mx-auto max-w-2xl py-4', withSummary && 'lg:max-w-6xl')}>
         <h1
           tabIndex={-1}
-          className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+          className="font-display mb-4 text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-4xl"
         >
           {t('checkout.page.heading')}
         </h1>

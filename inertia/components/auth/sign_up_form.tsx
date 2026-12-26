@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { UserPlusIcon } from 'lucide-react'
 import { useForm } from '@tanstack/react-form'
 import { router, usePage } from '@inertiajs/react'
 import type { Route } from '@tuyau/core/types'
@@ -14,6 +15,7 @@ import { retryForGuest } from '~/lib/guest_session'
 import { t } from '~/lib/i18n'
 import { Alert, AlertDescription, AlertTitle } from '~/components/ui/alert'
 import { Button } from '~/components/ui/button'
+import { Spinner } from '~/components/ui/spinner'
 import { FieldDescription, FieldLegend, FieldSet } from '~/components/ui/field'
 import { TextField } from '~/components/forms/text_field'
 import { PasswordField } from '~/components/forms/password_field'
@@ -22,6 +24,7 @@ import { CheckboxField } from '~/components/forms/checkbox_field'
 import { ErrorSummary } from '~/components/forms/error_summary'
 import { ProblemAlert } from '~/components/forms/problem_alert'
 import { RateLimitNotice } from '~/components/forms/rate_limit_notice'
+import { PasswordMeter } from '~/components/auth/password_meter'
 import { LegalDocumentLinks, type LegalDocumentLink } from '~/components/auth/legal_document_links'
 
 /*
@@ -216,6 +219,7 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
             type="email"
             label={t('auth.signup.email')}
             autoComplete="email"
+            placeholder={t('common.form.email_placeholder')}
             value={field.state.value}
             errors={field.state.meta.errors}
             onChange={(value) => changeAndRecheck(field, value)}
@@ -233,16 +237,19 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
         }}
       >
         {(field) => (
-          <PasswordField
-            id="signup-password"
-            label={t('auth.signup.password')}
-            description={t('auth.signup.password_help', password)}
-            autoComplete="new-password"
-            value={field.state.value}
-            errors={field.state.meta.errors}
-            onChange={(value) => changeAndRecheck(field, value)}
-            onBlur={field.handleBlur}
-          />
+          <div>
+            <PasswordField
+              id="signup-password"
+              label={t('auth.signup.password')}
+              description={t('auth.signup.password_help', password)}
+              autoComplete="new-password"
+              value={field.state.value}
+              errors={field.state.meta.errors}
+              onChange={(value) => changeAndRecheck(field, value)}
+              onBlur={field.handleBlur}
+            />
+            <PasswordMeter password={field.state.value} />
+          </div>
         )}
       </form.Field>
       <form.Field name="phone" validators={{ onBlur: ({ value }) => phoneError(value) }}>
@@ -315,17 +322,21 @@ export function SignUpForm({ legalDocuments }: { legalDocuments: LegalDocumentLi
         {/* Not disabled while pending or rate limited, so it keeps focus; presses are ignored (08 §7.1). */}
         <Button
           type="submit"
-          className={`${TOUCH_BUTTON} w-full ${PENDING_BUTTON}`}
+          className={`${TOUCH_BUTTON} h-12 w-full rounded-xl ${PENDING_BUTTON}`}
           aria-disabled={blocked || undefined}
           aria-describedby={mutation.retryIn > 0 ? RATE_LIMIT_ID : undefined}
         >
+          {mutation.pending ? <Spinner aria-hidden="true" /> : <UserPlusIcon aria-hidden="true" />}
           {mutation.pending ? t('auth.signup.submitting') : t('auth.signup.submit')}
         </Button>
         <RateLimitNotice id={RATE_LIMIT_ID} seconds={mutation.retryIn} />
       </div>
       <p className="text-muted-foreground text-center text-sm">
         {t('auth.signup.have_account')}{' '}
-        <a className="text-link underline underline-offset-4" href={signInHref(returnTo)}>
+        <a
+          className="text-foreground font-semibold underline underline-offset-4"
+          href={signInHref(returnTo)}
+        >
           {t('auth.signup.sign_in')}
         </a>
       </p>

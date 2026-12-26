@@ -38,7 +38,7 @@ export function MediaPlate({
 }) {
   return (
     <div
-      className={cn('bg-surface-media relative aspect-[4/5] overflow-hidden rounded-sm', className)}
+      className={cn('bg-surface-media relative aspect-[4/5] overflow-hidden rounded-lg', className)}
     >
       {image.src ? (
         <img

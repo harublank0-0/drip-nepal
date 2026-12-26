@@ -385,7 +385,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="font-display mb-4 text-4xl leading-tight font-semibold break-words outline-none md:text-5xl"
+          className="font-display mb-4 text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-4xl"
         >
           {t('cart.heading')}
         </h1>
@@ -475,7 +475,7 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                 >
                   <h2
                     id={`cart-shop-${shop.slug}`}
-                    className="font-display border-b px-4 py-3 text-2xl font-semibold"
+                    className="font-display border-b px-4 py-3 text-lg font-semibold tracking-tight"
                   >
                     {t('cart.shop_heading', { shop: shop.name })}
                   </h2>
@@ -531,7 +531,10 @@ export function CartScreen({ cart, chatEnabled }: { cart: Cart; chatEnabled: boo
                 aria-labelledby="cart-summary-heading"
                 className="h-fit rounded-lg border p-4 lg:sticky lg:top-[calc(var(--header-h)+1rem)]"
               >
-                <h2 id="cart-summary-heading" className="font-display text-2xl font-semibold">
+                <h2
+                  id="cart-summary-heading"
+                  className="font-display text-xl font-semibold tracking-tight"
+                >
                   {t('cart.summary_heading')}
                 </h2>
                 <p className="mt-3 flex items-baseline justify-between gap-4 text-sm">
