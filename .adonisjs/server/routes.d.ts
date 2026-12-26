@@ -174,6 +174,7 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
     'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -208,6 +209,7 @@ export type ScannedRoutes = {
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
@@ -303,6 +305,7 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
     'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -337,6 +340,7 @@ export type ScannedRoutes = {
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }
@@ -430,6 +434,7 @@ export type ScannedRoutes = {
     'listing.category': { paramsTuple: [ParamValue]; params: {'categorySlug': ParamValue} }
     'listing.search': { paramsTuple?: []; params?: {} }
     'store.show': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'store.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.product': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'segment': ParamValue} }
     'store.cart': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'store.checkout': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
@@ -464,6 +469,7 @@ export type ScannedRoutes = {
     'seller.settings': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.shipping': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.preview': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
+    'seller.preview.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.new': { paramsTuple: [ParamValue]; params: {'shopSlug': ParamValue} }
     'seller.products.edit': { paramsTuple: [ParamValue,ParamValue]; params: {'shopSlug': ParamValue,'productId': ParamValue} }

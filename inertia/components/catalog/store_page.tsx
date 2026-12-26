@@ -5,25 +5,23 @@ import type { SocialValues } from '@shared/ui/social_links'
 import { announce } from '~/lib/announce'
 import { t } from '~/lib/i18n'
 import { cn } from '~/lib/utils'
-import { ShopLinks } from '~/components/common/shop_links'
 import {
   countText,
   ListingBrowser,
   urlState,
   type ListingProps,
 } from '~/components/catalog/listing_browser'
-import { ServiceSummary, type DeliveryZone } from '~/components/catalog/service_summary'
+import type { DeliveryZone } from '~/components/catalog/service_summary'
 
 /*
- * What a store's page shows (docs/08 §2.2, §3.1; 01 FR-SRCH-003, FR-SHOP-016; store part S3): the
- * body of its own address `/shops/{shopSlug}` (`storefront/shop`) and of the preview its members
- * open before it is published (`seller/store_preview`, store part S4b), so both are one design.
- * The store comes first, its cover, logo, name, district, description and links; then its products
- * with the listing's search, filters and sort (`ListingBrowser`), under a row of the categories it
- * sells in where the filter panel is folded away (below `lg`), as links that keep the page and what
- * else is chosen, as the panel's own category does; then how it delivers, takes payment and takes
- * returns, and how to reach it. A store without a cover or a logo shows none: nothing stands in for
- * a picture the owner has not given.
+ * What a store's catalogue shows (docs/08 §2.2, §3.1; 01 FR-SRCH-003, FR-SHOP-016; store part S3):
+ * the body of `/shops/{shopSlug}/products` (`storefront/shop_products`) and of the preview its
+ * members open before it is published (`seller/store_preview_products`, store part S4b), so both are
+ * one design. A compact heading, the logo, the name (a link to the store's home) and the district;
+ * then its products with the listing's search, filters and sort (`ListingBrowser`), under a row of
+ * the categories it sells in where the filter panel is folded away (below `lg`), as links that keep
+ * the page and what else is chosen, as the panel's own category does. How the store delivers, takes
+ * returns and can be reached is on its home (`StoreHome`).
  */
 type Image = { src: string; srcset: string }
 
@@ -44,86 +42,66 @@ const PRODUCTS_ID = 'store-products'
 const CHIP =
   'focus-visible:outline-ring inline-flex min-h-11 items-center rounded-full border px-4 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 md:min-h-9'
 
-export function StorePage({
+// One root ("Clothing") says nothing about a store, so the categories below it are offered.
+export function collectionsOf<T extends { children: T[] }>(categories: T[]): T[] {
+  return categories.length === 1 && categories[0].children.length > 0
+    ? categories[0].children
+    : categories
+}
+
+export function StoreCatalogue({
   path,
+  homePath,
   store,
-  url,
   preview = false,
   ...listing
 }: ListingProps & {
   // The page's own path, which every filter and page link builds on.
   path: string
+  // The store's home, which the heading links.
+  homePath: string
   store: Store
-  // The store's public address, for the message a customer sends about it.
-  url: string
   // For the shop's members: the products are shown but not links, since a draft's have no page.
   preview?: boolean
 }) {
   const { query, categories } = listing
-  // One root ("Clothing") says nothing about a store, so the categories below it are offered.
-  const collections =
-    categories.length === 1 && categories[0].children.length > 0
-      ? categories[0].children
-      : categories
-  const chips = [{ slug: null, name: t('storefront.store.all') }, ...collections]
-  const shown = store.banner?.src ? store.banner : null
+  const chips = [{ slug: null, name: t('storefront.store.all') }, ...collectionsOf(categories)]
   const logo = store.logo?.src ? store.logo : null
 
   return (
     <div className="mx-auto max-w-7xl pt-2 pb-4">
-      <header className="mb-6 md:mb-10">
-        {shown ? (
-          <div className="bg-surface-media -mx-4 -mt-4 aspect-[3/1] overflow-hidden md:mx-0 md:mt-0 md:aspect-[5/1] md:rounded-2xl">
-            <img
-              src={shown.src}
-              srcSet={shown.srcset}
-              sizes="(min-width: 80rem) 80rem, 100vw"
-              alt=""
-              fetchPriority="high"
-              decoding="async"
-              className="h-full w-full object-cover"
-            />
-          </div>
+      <header className="mb-4 flex items-center gap-3 md:mb-6">
+        {logo ? (
+          <img
+            src={logo.src}
+            srcSet={logo.srcset}
+            sizes="3rem"
+            alt=""
+            width={48}
+            height={48}
+            decoding="async"
+            className="bg-surface-media size-12 shrink-0 rounded-lg border object-cover"
+          />
         ) : null}
-        <div className="mt-4 flex items-center gap-4 md:mt-6 md:gap-6">
-          {logo ? (
-            <img
-              src={logo.src}
-              srcSet={logo.srcset}
-              sizes="(min-width: 48rem) 6rem, 4rem"
-              alt=""
-              width={96}
-              height={96}
-              decoding="async"
-              className="bg-surface-media size-16 shrink-0 rounded-xl border object-cover md:size-24"
-            />
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <h1
-              tabIndex={-1}
-              className="font-display text-3xl leading-tight font-semibold tracking-tight break-words outline-none md:text-5xl"
+        <div className="min-w-0">
+          <h1
+            tabIndex={-1}
+            className="font-display text-2xl leading-tight font-semibold tracking-tight break-words outline-none md:text-3xl"
+          >
+            <Link
+              href={homePath}
+              className="focus-visible:outline-ring rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               {store.name}
-            </h1>
-            {store.district ? (
-              <p className="text-muted-foreground mt-2 flex items-center gap-1.5 text-sm">
-                <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
-                {t('storefront.store.based_in', { district: store.district.name })}
-              </p>
-            ) : null}
-          </div>
+            </Link>
+          </h1>
+          {store.district ? (
+            <p className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-sm">
+              <MapPinIcon aria-hidden="true" className="size-4 shrink-0" />
+              {t('storefront.store.based_in', { district: store.district.name })}
+            </p>
+          ) : null}
         </div>
-        {store.description ? (
-          <p className="mt-4 max-w-prose text-base break-words whitespace-pre-line">
-            {store.description}
-          </p>
-        ) : null}
-        <ShopLinks
-          className="mt-4"
-          social={store.social}
-          shop={store.name}
-          message={t('common.shop_links.about_shop', { url: url })}
-        />
       </header>
 
       {/* Not a region of its own: the results inside it are one, named "Products". */}
@@ -135,7 +113,7 @@ export function StorePage({
         >
           {t('storefront.store.products_heading')}
         </h2>
-        {collections.length > 1 ? (
+        {chips.length > 2 ? (
           <nav
             aria-label={t('storefront.store.categories')}
             className="-mx-4 mb-1 overflow-x-auto px-4 py-1 md:-mx-6 md:px-6 lg:hidden"
@@ -203,31 +181,6 @@ export function StorePage({
           suggestions={listing.suggestions}
         />
       </div>
-
-      <section aria-labelledby="store-service" className="mt-16 max-w-3xl">
-        <h2
-          id="store-service"
-          className="font-display mb-3 text-2xl leading-tight font-semibold tracking-tight"
-        >
-          {t('storefront.store.service_heading')}
-        </h2>
-        <ServiceSummary delivery={store.delivery} returnPolicy={store.return_policy} />
-        <p className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm">
-          {t('storefront.store.contact')}
-          <a
-            href={`mailto:${store.contact.email}`}
-            className="text-link break-all underline underline-offset-4"
-          >
-            {store.contact.email}
-          </a>
-          <a
-            href={`tel:${store.contact.phone}`}
-            className="text-link whitespace-nowrap underline underline-offset-4"
-          >
-            {store.contact.phone}
-          </a>
-        </p>
-      </section>
     </div>
   )
 }

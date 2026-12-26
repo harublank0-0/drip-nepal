@@ -35,7 +35,7 @@ export function publicShopJson(store: PublicStore) {
 }
 
 /*
- * The store as its own page shows it (docs/08 §2.2 `storefront/shop`; 01 FR-SRCH-003;
+ * The store as its own pages show it (docs/08 §2.2; 01 FR-SRCH-003;
  * store part S3): what `getPublicShop` answers, with the logo and the cover as `<img>`
  * takes them, from the public bucket's base URL.
  */

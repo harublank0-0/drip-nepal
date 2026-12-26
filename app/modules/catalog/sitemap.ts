@@ -19,7 +19,7 @@ import { ObjectStorage } from '#modules/platform/ports/object_storage'
  * their canonical URLs only, the home page, the navigation entries whose
  * page answers (its category listed, its audience offered), every active
  * category whose ancestors are all active (`/c/{slug}`), every store the
- * marketplace lists (`/shops/{slug}`), and those stores' products (the read
+ * marketplace lists (`/shops/{slug}` and its `/products`), and those stores' products (the read
  * model's rows, `STORES_SHOWN`, 01 FR-SHOP-016): a store with "Show in
  * marketplace" off is found by its link only. No entry carries `lastmod`: the
  * nightly rebuild refreshes every listing row, so its time would claim a daily
@@ -64,6 +64,7 @@ export async function sitemapEntries(options: { batch?: number } = {}): Promise<
   }
   for (const slug of await marketplaceStoreSlugs()) {
     entries.push({ loc: `/shops/${slug}`, lastmod: null })
+    entries.push({ loc: `/shops/${slug}/products`, lastmod: null })
   }
   let after = ''
   for (;;) {

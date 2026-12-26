@@ -734,7 +734,7 @@ Added on 2026-12-24 by product-owner decision; the ID is proposed ([risks §2.3]
 - AC-FR-SHOP-016-5: Only the owner and managers (`shop.profile.manage`) change either choice; anybody else gets 403, and somebody of another shop the 404 of an unknown one. Each change is audited.
 - AC-FR-SHOP-016-6: Shops approved before 2026-12-24 stay published and in the marketplace.
 - AC-FR-SHOP-016-7: A customer who came by the store's link stays in the store through the cart, the checkout, the confirmation and tracking, and the order keeps the channel it was bought through (store parts S2 and S3). The marketplace and each store have a cart of their own, for a guest and for a signed-in customer: a store's cart holds that store's products only, a checkout orders one cart and leaves the others, and nothing moves between them. The channel is `storefront` for an order from a store's own cart and `marketplace` for one from the marketplace's; it is fixed when the order is placed, and an order from before it was recorded stays unknown.
-- AC-FR-SHOP-016-8 (proposed): Every member of the shop can preview the store: the page customers get at the link, with the store's own products, search and filters, while it is a draft and after. The preview has an address in the seller area, says that it is a preview, and its products and delivery details are shown but lead nowhere. Nobody else can open it, and the link itself answers 404 for a draft, to its members too. The settings show the store's state in words, its link with Copy link, View storefront once it is published, Preview, Publish and the switch of AC-FR-SHOP-016-3 (store part S4b).
+- AC-FR-SHOP-016-8 (proposed): Every member of the shop can preview the store: the pages customers get at the link, the home and the catalogue with the store's own products, search and filters (FR-SRCH-003), while it is a draft and after. The preview has addresses in the seller area, says that it is a preview, and its products and delivery details are shown but lead nowhere. Nobody else can open it, and the link itself answers 404 for a draft, to its members too. The settings show the store's state in words, its link with Copy link, View storefront once it is published, Preview, Publish and the switch of AC-FR-SHOP-016-3 (store part S4b).
 
 #### FR-SHOP-017 What a shop sold, and its daily workspace
 
@@ -968,12 +968,15 @@ R1 · **Must** · J-01 · `listProducts` (`q`) · T-CAT area
 - AC-FR-SRCH-002-3: Devanagari words in titles are found by an exact-word query. Built with one sample 2026-11-27 (note 44); ADR-0014 decision 5's real samples remain.
 - AC-FR-SRCH-002-4: A query with no results shows suggested categories, not an error.
 
-#### FR-SRCH-003 Shop storefront page
+#### FR-SRCH-003 Shop storefront pages
 
 R1 · **Must** · J-01 · `getPublicShop` · T-UI area
 
-- AC-FR-SRCH-003-1: `/shops/{shopSlug}` shows shop name, logo, banner, description, district, return policy and the shop's products with the FR-SRCH-001 filters. With them go the shop's social links and public contact, its delivery fees and times, and a search and the categories of its own products (built 2026-12-24, note 86).
-- AC-FR-SRCH-003-2: A shop that is not `active`, or whose storefront is a draft (FR-SHOP-016), returns 404. An old slug returns 301 to the current one.
+A shop's storefront is a home page and a catalogue (product owner, 2026-12-26; [risks §2.3](risks-and-open-decisions.md#23-decision-log)).
+
+- AC-FR-SRCH-003-1: `/shops/{shopSlug}`, the home, shows shop name, logo, banner (a plain band in its place when the shop has none), description, district, social links, a way to all its products, its newest products (at most eight), a tile for each category when its products are in two or more, its delivery fees and times, payment, return policy and public contact. A section with nothing to show is left out. `/shops/{shopSlug}/products`, the catalogue, shows the shop's name and its products with the FR-SRCH-001 filters, a search and the categories of its own products (built 2026-12-24 as one page, note 86; split in two, note 97).
+- AC-FR-SRCH-003-2: A shop that is not `active`, or whose storefront is a draft (FR-SHOP-016), returns 404 for both. An old slug returns 301 to the current one.
+- AC-FR-SRCH-003-3 (proposed): An address of the home with a listing parameter (a search, a category, a filter, a sort or a page, as the catalogue's links were before the home) returns 301 to the catalogue with the same query.
 
 #### FR-SRCH-004 Product detail with variant availability
 
@@ -990,7 +993,7 @@ R1 · **Must** · J-01, J-02 · T-UI area · Fixes RF-08
 
 - AC-FR-SRCH-005-1: Storefront HTML from the server contains the title, price and availability before any JavaScript runs.
 - AC-FR-SRCH-005-2: Every storefront page has a canonical link. Filtered and sorted listing URLs point their canonical to the unfiltered listing's first page, and `/search` is `noindex` [Assumption]. A later page of an unfiltered listing names itself, with its `page` parameter; a non-default `per_page` counts like a filter, and a page past the last one, or a filtered view with no matches, is `noindex` (added 2026-11-26, [ADR-0017](adr/0017-product-urls-public-id.md) decision 8).
-- AC-FR-SRCH-005-3: `sitemap.xml` is regenerated daily with published products, active categories and active shops, at most 50,000 URLs per file. Built 2026-11-27 (R1-S part 3d-iii-a, note 49); it also lists the home page and the navigation entries. The shops in it are the open stores that the marketplace lists (AC-FR-SHOP-016-3), since their page was built (2026-12-24, note 86).
+- AC-FR-SRCH-005-3: `sitemap.xml` is regenerated daily with published products, active categories and active shops, at most 50,000 URLs per file. Built 2026-11-27 (R1-S part 3d-iii-a, note 49); it also lists the home page and the navigation entries. The shops in it are the open stores that the marketplace lists (AC-FR-SHOP-016-3), since their page was built (2026-12-24, note 86); each with its home and its catalogue (FR-SRCH-003).
 - AC-FR-SRCH-005-4: Product pages carry JSON-LD `Product` with `offers` (price, `priceCurrency` NPR, availability; a price range for a product with option axes, 02 AC-J02-07). A test validates the markup (edited 2026-11-27, note 48).
 
 #### FR-SRCH-006 Autocomplete
@@ -2340,3 +2343,4 @@ The single-seller launch (R1-S, section 5.5) needs, before it goes live, the ema
 94. **Rejecting some items of an order (2026-12-25).** FR-ORD-003 is built in full for COD orders, and section 5.5 says so: the product owner chose on 2026-12-25 to build the item-level rejection before the launch ([06](06-api-design.md#135-seller), [08](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12 §9](12-roadmap-and-backlog.md#9-single-seller-launch-r1-s)). This changes note 58.
 95. **Parcel labels (2026-12-25).** AC-FR-FUL-001-5 is new, by the product owner's choice of 2026-12-25 ([08](08-ui-ux-and-design-system.md#consistency-notes-for-editor), [12](12-roadmap-and-backlog.md#consistency-notes-for-editor)).
 96. **Sign-ups and guest orders of one network, and the account's own number (2026-12-25, whole-code review).** AC-FR-IAM-001-3 allows 30 sign-ups an hour from one IP instead of 5, and AC-FR-CHK-007-5 has the default 30 ([00 A-60](00-context-assumptions-and-questions.md#6-proposed-defaults-and-assumptions-register)). AC-FR-IAM-012-7 is new.
+97. **A store's home and catalogue (2026-12-26, product owner).** The owner asked for a home page like an e-commerce shop's and a full products page. FR-SRCH-003 names both pages, with AC-FR-SRCH-003-3 new, and AC-FR-SHOP-016-8 previews both ([risks §2.3](risks-and-open-decisions.md#23-decision-log), [08](08-ui-ux-and-design-system.md#consistency-notes-for-editor)). No table, setting or API operation changes.

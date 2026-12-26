@@ -1273,15 +1273,19 @@ const LISTING_CARD_COLUMNS = [
 ] as const
 
 /*
- * The newest listed products, at most `limit`, as cards (docs/08 §3.1 Home;
- * R1-S part 3d-iii-b-2): the home page's new arrivals, in the listing pages'
- * newest order (`published_at`, then `product_id`), without their count.
+ * The newest listed products, at most `limit`, as cards (docs/08 §3.1 Home, §2.2 a store's
+ * home; R1-S part 3d-iii-b-2): the new arrivals, in the listing pages' newest order
+ * (`published_at`, then `product_id`), without their count. The marketplace's home takes its
+ * stores' products; a store's home, or its preview, that store's alone (`shopId`).
  */
-export async function newestListings(limit: number): Promise<ListingCardRow[]> {
-  return db
-    .from('product_listings')
+export async function newestListings(
+  limit: number,
+  scope: { audience: ListingAudience; shopId?: string } = { audience: 'marketplace' }
+): Promise<ListingCardRow[]> {
+  const query = shownTo(db.from('product_listings'), scope.audience)
+  if (scope.shopId !== undefined) query.where('shop_id', scope.shopId)
+  return query
     .select(...LISTING_CARD_COLUMNS)
-    .whereRaw(STORES_SHOWN.marketplace)
     .orderBy([
       { column: 'published_at', order: 'desc' },
       { column: 'product_id', order: 'asc' },

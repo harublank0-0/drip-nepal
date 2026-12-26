@@ -27,6 +27,8 @@ Edited 2026-12-24 (engineering audit): decision 2 names the slug of a title with
 
 Edited 2026-12-24 (store parts S1 and S3a, [01 FR-SHOP-016](../01-product-requirements.md#fr-shop-016-a-store-of-its-own-and-the-marketplace-switch), proposed): decision 8 covers a store outside the marketplace. Its page and its products' pages answer `noindex` and are in no sitemap, since the shop asked to be found by its link only; a search inside a store's page is `noindex` as `/search` is. The pages of the stores the marketplace lists are in the sitemap.
 
+Edited 2026-12-26 ([01 FR-SRCH-003](../01-product-requirements.md#fr-srch-003-shop-storefront-pages), product owner): a store has a home, `/shops/{shopSlug}`, and a catalogue, `/shops/{shopSlug}/products`, each with its own canonical link, and decision 8 treats both as the one store page above, the sitemap included. A search is on the catalogue. An address of the home with a listing parameter answers 301 to the catalogue with the same query.
+
 ## Context
 
 **Repository today** [Verified-repo]:

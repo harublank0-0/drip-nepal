@@ -185,6 +185,7 @@ export interface ApiDefinition {
   }
   store: {
     show: typeof routes['store.show']
+    products: typeof routes['store.products']
     product: typeof routes['store.product']
     cart: typeof routes['store.cart']
     checkout: typeof routes['store.checkout']
@@ -232,7 +233,9 @@ export interface ApiDefinition {
     overview: typeof routes['seller.overview']
     settings: typeof routes['seller.settings']
     shipping: typeof routes['seller.shipping']
-    preview: typeof routes['seller.preview']
+    preview: typeof routes['seller.preview'] & {
+      products: typeof routes['seller.preview.products']
+    }
     products: typeof routes['seller.products'] & {
       new: typeof routes['seller.products.new']
       edit: typeof routes['seller.products.edit']

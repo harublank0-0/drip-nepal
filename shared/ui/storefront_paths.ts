@@ -9,6 +9,8 @@ export const STORE_ROOT = '/shops'
 
 export type StorefrontPaths = {
   home: string
+  // The store's catalogue, `/shops/{slug}/products`; the marketplace's is its search.
+  products: string
   cart: string
   checkout: string
   complete: (orderNumber: string) => string
@@ -23,6 +25,7 @@ export function storefrontPaths(storeSlug: string | null): StorefrontPaths {
   const root = storeSlug === null ? '' : `${STORE_ROOT}/${storeSlug}`
   return {
     home: storeSlug === null ? '/' : root,
+    products: storeSlug === null ? '/search' : `${root}/products`,
     cart: `${root}/cart`,
     checkout: `${root}/checkout`,
     complete: (orderNumber) => `${root}/checkout/complete/${orderNumber}`,
@@ -30,9 +33,10 @@ export function storefrontPaths(storeSlug: string | null): StorefrontPaths {
       orderNumber === undefined ? `${root}/track` : `${root}/track/${orderNumber}`,
     product: (path) => `${root}${path}`,
     category: (categorySlug) =>
-      storeSlug === null ? `/c/${categorySlug}` : `${root}?category=${categorySlug}`,
-    // The store page has its own search; the marketplace's is a page of its own.
-    search: (term) => `${storeSlug === null ? '/search' : root}?q=${encodeURIComponent(term)}`,
+      storeSlug === null ? `/c/${categorySlug}` : `${root}/products?category=${categorySlug}`,
+    // A store's catalogue has its own search; the marketplace's is a page of its own.
+    search: (term) =>
+      `${storeSlug === null ? '/search' : `${root}/products`}?q=${encodeURIComponent(term)}`,
   }
 }
 
@@ -50,7 +54,7 @@ export const signInTo = (path: string) => `/login?return_to=${encodeURIComponent
 
 /*
  * The page a request path names, whichever store it is in: `/shops/{slug}/checkout` is
- * `/checkout`, and the store's own page stays `/shops/{slug}`. The rules that go by the
+ * `/checkout`, and the store's home stays `/shops/{slug}` (its catalogue reads as `/products`). The rules that go by the
  * first segment (encrypted history, `noindex`, no stored tokens) read this, so a store's
  * checkout is as private as the marketplace's. An empty slug, which the router takes too, is
  * no different, so a redirect to this page never leads back to itself.

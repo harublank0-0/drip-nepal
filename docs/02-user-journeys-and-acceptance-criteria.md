@@ -246,7 +246,7 @@ flowchart LR
 2. The visitor opens `/men`. The navigation entry maps to filters `audience=men`. The server reads `product_listings` with the same query as `listProducts` (page 1, `per_page` 24 [Assumption], default sort `newest`) and renders product cards with price, compare-at price when valid, shop name and an out-of-stock badge.
 3. The visitor narrows the list with category subtree, size, colour and price range, and changes sort. Each change is an Inertia visit that rewrites the query string (for example `/men?category=t-shirts&apparel_size=m&sort=price_asc&page=2`; attribute filters are named by attribute code, [06 §6.3](06-api-design.md#63-filter-and-sort-allowlists)). The server validates every parameter against the endpoint allowlist.
 4. The visitor searches from the header: `/search?q=kurta`. The server uses PostgreSQL full-text search (`simple` configuration) plus trigram similarity on titles (ADR-0014) and renders paginated results.
-5. The visitor opens a shop from a card: `/shops/{shopSlug}` renders the public profile (`getPublicShop`) and that shop's listings (`listProducts` with the shop filter).
+5. The visitor opens a shop from a card: `/shops/{shopSlug}`, the shop's home, renders the public profile (`getPublicShop`) and its newest products, and leads to `/shops/{shopSlug}/products`, that shop's listings (`listProducts` with the shop filter).
 6. The visitor opens a product card and continues in J-02.
 
 #### State coverage

@@ -45,12 +45,13 @@ router
 router.get('/search', [ListingController, 'search']).as('listing.search')
 
 /*
- * A store's own page (docs/08 §2.2; 01 FR-SRCH-003, FR-SHOP-016; store part S3): the
- * permanent link its owner shares, whether or not the marketplace lists the store. The
- * route takes any one segment; the controller answers the 404 page for a slug that
- * names no open store and redirects a retired one.
+ * A store's own pages (docs/08 §2.2; 01 FR-SRCH-003, FR-SHOP-016; store part S3): its home,
+ * the permanent link its owner shares, and its catalogue, whether or not the marketplace
+ * lists the store. The routes take any one segment; the controller answers the 404 page for
+ * a slug that names no open store and redirects a retired one.
  */
 router.get('/shops/:shopSlug', [ListingController, 'store']).as('store.show')
+router.get('/shops/:shopSlug/products', [ListingController, 'storeProducts']).as('store.products')
 
 /*
  * Shopping inside a store of its own (docs/08 §2.2; 01 AC-FR-SHOP-016-7; store part S3b): the

@@ -18,6 +18,7 @@ test.group('T-UI-100 the addresses of the shopping pages', () => {
     assert.equal(paths.complete('DN-4K7Q2M9'), '/checkout/complete/DN-4K7Q2M9')
     assert.equal(paths.product('/p/tee-01'), '/p/tee-01')
     assert.equal(paths.category('jeans'), '/c/jeans')
+    assert.equal(paths.products, '/search')
     assert.equal(paths.search('a&b c'), '/search?q=a%26b%20c')
   })
 
@@ -31,8 +32,9 @@ test.group('T-UI-100 the addresses of the shopping pages', () => {
     )
     assert.equal(paths.complete('DN-4K7Q2M9'), '/shops/thulo-pasal/checkout/complete/DN-4K7Q2M9')
     assert.equal(paths.product('/p/tee-01'), '/shops/thulo-pasal/p/tee-01')
-    assert.equal(paths.category('jeans'), '/shops/thulo-pasal?category=jeans')
-    assert.equal(paths.search('a&b c'), '/shops/thulo-pasal?q=a%26b%20c')
+    assert.equal(paths.products, '/shops/thulo-pasal/products')
+    assert.equal(paths.category('jeans'), '/shops/thulo-pasal/products?category=jeans')
+    assert.equal(paths.search('a&b c'), '/shops/thulo-pasal/products?q=a%26b%20c')
   })
 
   test('T-UI-100 the page behind an address: {path}')

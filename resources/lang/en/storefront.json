@@ -35,6 +35,8 @@
   "listing.count_capped_for": "More than {count} products for “{q}”",
   "store.all": "All",
   "store.all_products": "All products",
+  "store.shop_all": "Shop all products",
+  "store.catalogue_title": "All products · {shop}",
   "store.based_in": "Based in {district}",
   "store.cart": "Cart",
   "store.categories": "Categories",

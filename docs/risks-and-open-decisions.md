@@ -245,6 +245,19 @@ OD-28 to OD-54 register the owner decisions that the three deep audits left open
 Newest first. The entry format is in §1.5. A ruling that is not an OD but changes an owning document or an ADR is logged in the same format, headed "Not an OD".
 
 ```text
+Not an OD — Decided 2026-12-26 by product owner: a store has a home page and a products page
+Ruling: A store's link opens a home page like an e-commerce shop's, with all its products on a
+        page of their own. The owner skipped the design questions and asked for the
+        recommendation to be built.
+Evidence: The product owner's request of 2026-12-26.
+Built as: /shops/{shopSlug} is the home and /shops/{shopSlug}/products the catalogue. An old
+          listing address answers 301 to the catalogue. No "on sale" section, no new table,
+          setting or API operation.
+Affected: 00; 01 FR-SRCH-003 and FR-SHOP-016; 02 J-01; 03; 07 §4.5; 08 §2.2, §2.5, §3.1, §4.3,
+          §11.1; 10 §6; ADR-0017.  |  Status: Decided
+```
+
+```text
 Not an OD — Decided 2026-12-26 by product owner: go live on a VPS that other applications share,
         with no staging first
 Ruling: DripNepal goes live at dripnepal.com on the owner's existing server, behind a Cloudflare
@@ -2577,3 +2590,4 @@ This matrix is authoritative for decision gates. [12 §3](12-roadmap-and-backlog
 104. **The vendor workspace (2026-12-24).** §2.3 logs the product owner's decision on the seller's daily workspace, on what counts as a sale, and on the low-stock flag before the launch ([01 FR-SHOP-017](01-product-requirements.md#fr-shop-017-what-a-shop-sold-and-its-daily-workspace), proposed).
 105. **Sign-ups and guest orders of one network (2026-12-25, whole-code review).** §2.3 logs the product owner's choice of 30 an hour for each.
 106. **Return transport after a change of mind (2026-12-25).** §2.3 logs the product owner's ruling that the customer pays it. The rest of OD-07 stays open, with counsel's VX-04 answer.
+107. **A store's home and catalogue (2026-12-26).** §2.3 logs the product owner's request and what was built for it.
