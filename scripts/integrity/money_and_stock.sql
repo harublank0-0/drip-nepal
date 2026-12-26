@@ -65,7 +65,9 @@ UNION ALL
 SELECT 'money: a cash-on-delivery shop order has one payment', count(*)::int
   FROM so
   JOIN orders o ON o.id = so.order_id AND o.payment_method = 'cod'
- WHERE (SELECT count(*) FROM cod WHERE cod.shop_order_id = so.id) <> 1
+  LEFT JOIN (SELECT shop_order_id, count(*) AS n FROM cod GROUP BY shop_order_id) AS c
+    ON c.shop_order_id = so.id
+ WHERE c.n IS DISTINCT FROM 1
 UNION ALL
 SELECT 'money: the cash to pay is the total less the units the shop could not supply', count(*)::int
   FROM cod
