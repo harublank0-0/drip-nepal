@@ -395,7 +395,7 @@ test.group('T-UI-072 the wiring of the chat window, its launcher and the live ho
     for (const path of [
       'hooks/use_modal_dialog.ts',
       'components/common/category_menu.tsx',
-      'components/common/theme_menu.tsx',
+      'hooks/use_details_dismiss.ts',
     ]) {
       const source = read(path)
       assert.match(

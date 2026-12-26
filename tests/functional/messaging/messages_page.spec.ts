@@ -1214,7 +1214,7 @@ test.group('T-SHOP-016 what the Messages page’s sources say', () => {
     assert.include(links, 'chat.has_conversations')
     // The same links are the desktop row and the phone menu's `account`.
     assert.include(header, '<MobileMenu')
-    assert.include(header, 'account={accountLinks(SHEET_ACCOUNT_LINK)}')
+    assert.include(header, 'account={accountLinks(SHEET_ACCOUNT_LINK, {}, true)}')
     const common = JSON.parse(await read('resources/lang/en/common.json')) as Record<string, string>
     assert.equal(common['chat.messages'], 'Messages')
     assert.equal(common['chat.messages_new'], NEW_REPLIES)

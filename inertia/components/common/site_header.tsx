@@ -1,7 +1,7 @@
 import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import type { Data } from '@generated/data'
-import { memberRoutesOpen } from '@shared/ui/shop_access'
+import { MyShopsLink } from '~/components/common/my_shops_link'
 import { t } from '~/lib/i18n'
 import { SignOutButton } from '~/components/common/sign_out_button'
 import { ThemeMenu } from '~/components/common/theme_menu'
@@ -13,11 +13,8 @@ import { cn } from '~/lib/utils'
  * replaced with the storefront header of docs/08 §2.7: the brand mark, linking home, and for a signed-in user a link to
  * the account pages (M1 part 6a) and the sign-out button, the account
  * controls until the account menu exists (M1 part 3). A user who owns or
- * works in a shop whose overview opens for them (`memberRoutesOpen`: not
- * `closed`, and only the owner while `pending_review` or `rejected`) also
- * gets "Your shop", to the first such shop's seller overview (R1-S part 1a;
- * the `seller_shops` shared prop, ordered by name), where the seller
- * layout's switcher reaches the others. The brand links `/`,
+ * works in a shop also gets `MyShopsLink`, the way into the seller area
+ * (R1-S part 1a). The brand links `/`,
  * the interim home page until M4's (pages/storefront/home.tsx), as a plain
  * link. The brand is the `Wordmark` of the storefront header (08 §2.7); the
  * account layout passes the width of its content, so both line up. The theme menu
@@ -34,9 +31,7 @@ export function SiteHeader({
   // The auth pages' way back to the shop.
   backToShop?: boolean
 }) {
-  const { user, seller_shops: shops } = usePage<Data.SharedProps>().props
-  // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
-  const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
+  const { user } = usePage<Data.SharedProps>().props
   return (
     <header
       className={cn(
@@ -57,14 +52,8 @@ export function SiteHeader({
             {t('common.header.back_to_shop')}
           </a>
         )}
-        {user && shop && (
-          <Link
-            route="seller.overview"
-            routeParams={{ shopSlug: shop.slug }}
-            className="text-link rounded-sm text-sm underline underline-offset-4"
-          >
-            {t('common.account.shop_link')}
-          </Link>
+        {user && (
+          <MyShopsLink className="text-link rounded-sm text-sm underline underline-offset-4" />
         )}
         {user && (
           <>
