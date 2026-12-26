@@ -56,6 +56,8 @@ The seed of the load test: 5,000 products, 20,000 orders, 12,000 of them and 4,0
 | Six months   | 15.9 s | 0.32 s |
 | A year       | 13.3 s | 0.41 s |
 
+Each figure is one request, so read them as sizes, not to the second: that six months took longer than a year before the fix was not looked into.
+
 The query of the money check went from 16.7 s to 0.4 s in the same data, by the same kind of fix.
 
 The earlier audit read the query plans with 200,000 orders and found an index for each ([engineering-audit.md](../audits/engineering-audit.md)); that was not repeated.

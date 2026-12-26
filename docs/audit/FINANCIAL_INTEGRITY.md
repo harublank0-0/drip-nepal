@@ -6,7 +6,7 @@ Part of the audit of 2026-12-26 ([plan](AUDIT_PLAN.md)). The rules are in [05](.
 
 | Rule                                    | How it is kept                                                                                                                         | Shown by                   |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Whole paisa only                        | Every amount is an integer; a share is rounded half up once, by one formula (`A(k)`, 05 §4.7), so the parts always add up to the whole | `T-PAY-012`, unit tests    |
+| Whole paisa only                        | Every amount is an integer; a share is rounded half up once, by one formula (`A(c)`, 05 §3.2), so the parts always add up to the whole | `T-PAY-012`, unit tests    |
 | The server sets the price               | A price, fee or total of the browser is refused; a price that changed since the quote stops the order and asks again                   | `T-SEC-003`, `T-CHK-014`   |
 | An order keeps its prices               | Title, price, fee, commission rate and terms are copied into the order                                                                 | `T-CHK-014`                |
 | One press, one order                    | An idempotency key, kept in the order's transaction. A double tap on a phone made one order                                            | `T-CHK-004`, tried by hand |
@@ -20,7 +20,7 @@ Part of the audit of 2026-12-26 ([plan](AUDIT_PLAN.md)). The rules are in [05](.
 
 `tests/concurrency/orders/money_and_stock.spec.ts` (`T-PAY-012`) places 30 orders at once in two shops for the same few sizes, one shop sending its own parcels and one with a courier. For 14 rounds each order gets two or three random steps at the same moment: accept, reject some, cancel, pack, ship, book, courier updates, failed delivery, return, cash, completion. After each round the 12 rules of `scripts/integrity/money_and_stock.sql` must hold.
 
-- It passed with seven different seeds.
+- It passed with twelve different seeds. Its first version failed with about a third of them, not on a rule but because the drawn orders did not reach every end; since then six orders walk a fixed way beside the drawn ones, so each run holds the rules against orders that were delivered and paid, sent back, rejected and cancelled.
 - To see that it can fail, a rejection was changed to lower the cash by one paisa too little: it failed.
 - 11 of the 12 rules see a fault that is written into the tables on purpose. The twelfth, "never below zero", cannot be broken, because the database refuses it.
 

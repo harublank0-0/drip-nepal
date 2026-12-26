@@ -51,7 +51,7 @@ The findings of the audit of 2026-12-26 ([plan](AUDIT_PLAN.md)). **P0** stops ev
 - **Cause:** only `web` has a health check.
 - **Business impact:** as PA-01, from the minute of a release.
 - **Fix:** the script waits up to 60 seconds for the worker's line "worker started" and fails without it.
-- **Evidence:** read and syntax-checked (`bash -n`); not run against Docker, which this environment does not have.
+- **Evidence:** its check answered right for a running, a silent, a restarting and a missing worker with a stand-in for Docker; not run against Docker, which this environment does not have.
 - **Status:** fixed, and to be watched at the next release.
 
 ## PA-04 Nothing could say whether money and stock add up (P2)
@@ -60,7 +60,7 @@ The findings of the audit of 2026-12-26 ([plan](AUDIT_PLAN.md)). **P0** stops ev
 - **Reproduction:** each table's checks look at one row. A repair by hand could leave an order that differs from its lines, and nothing would show it. The check planned for it ([05 §5.10](../05-order-payment-and-inventory-lifecycles.md)) is deferred.
 - **Business impact:** a wrong cash amount or a wrong stock is found by a customer or at the end of the year.
 - **Fix:** one read-only query with 12 rules between orders, payments, stock and parcels, and the runbook [11 §10.22](../11-deployment-and-operations.md#1022-do-money-and-stock-still-add-up-r1-s). It never repairs.
-- **Evidence:** `T-PAY-012`: 30 orders and 14 rounds of simultaneous random steps keep every rule, with seven different seeds. When one rejection was changed to give back one paisa too little, the test failed.
+- **Evidence:** `T-PAY-012`: 30 orders and 14 rounds of simultaneous random steps keep every rule, with twelve different seeds. When one rejection was changed to give back one paisa too little, the test failed.
 - **Status:** fixed.
 
 ## PA-05 The courier's cash amount was never compared with ours (P2)

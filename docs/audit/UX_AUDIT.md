@@ -31,7 +31,7 @@ Not built, and no document plans it. The shop has an icon for the home screen an
 
 ## 4. Search engines
 
-- `/robots.txt` allows all and names the sitemap. The worker writes the sitemap each night at 04:00 (UTC), so on the first day it is missing until then.
+- `/robots.txt` allows all and names the sitemap. The worker writes the sitemap each night at 04:00 Nepal time, so on the first day it is missing until then.
 - Home, listings, stores and products have a title, a description, a preview picture and a canonical link in the HTML of the server. A sorted list names the unsorted one, a page past the end and a search are not indexed.
 - Products carry structured data with price, currency and stock.
 - Sign-in, cart, checkout, account, seller and admin pages are kept out by a header.

@@ -1136,7 +1136,7 @@ The worker has no HTTP port ([03 §12.8](03-system-architecture.md#128-errors-he
 2. **Hung scheduler or dead worker:** the `platform.heartbeat` cron (every 5 min, 03 §9) makes an HTTP request to a heartbeat URL of the uptime tool (§9.1). The monitor expects a ping every 5 minutes with a 5-minute grace, so a stop is noticed within about 10 minutes. Because the ping travels cron → pg-boss → handler, it proves the whole scheduling path, not only that the process exists. The URL is a secret (anyone holding it could fake liveness), so it lives in `worker.env` as `HEARTBEAT_URL` ([09 §6.1](09-code-structure-and-engineering-standards.md#61-variable-catalogue)). Built 2026-12-26 (`T-OPS-036`); without the address no ping goes.
 3. **A stuck queue in a live worker:** the oldest-due-job age per queue (§8.6) catches a handler that hangs while the heartbeat queue keeps working.
 
-`deploy/vps/deploy.sh` waits up to a minute for the worker's own line "worker started" and fails without it, so a worker that cannot start is seen at the release. No Compose `healthcheck` is defined for the worker: a check that only proves the process answers would add nothing to signal 1, and one that queried pg-boss would need its own database connection outside the budget.
+`deploy/vps/deploy.sh` waits up to a minute for the worker's own line "worker started" and fails without it (a worker that has run for ten minutes passes: the same commit again does not restart it), so a worker that cannot start is seen at the release. No Compose `healthcheck` is defined for the worker: a check that only proves the process answers would add nothing to signal 1, and one that queried pg-boss would need its own database connection outside the budget.
 
 ### 7.3 SIGTERM handling
 
