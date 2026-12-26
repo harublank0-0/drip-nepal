@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { QueryClientContract } from '@adonisjs/lucid/types/database'
 import type { DatabaseQueryBuilderContract } from '@adonisjs/lucid/types/querybuilder'
+import { labelVariants, type VariantOptionLabel } from '#modules/catalog/domain/variant_labels'
 import type { AttributeValueRef, EffectiveRule } from '#modules/catalog/domain/attribute_rules'
 import type { AttributeInput } from '#modules/catalog/domain/attribute_input'
 import type { CategoryAttributeUsage } from '#modules/catalog/domain/category_attribute_usage'
@@ -392,7 +393,7 @@ async function variantLabels(
   client: QueryClientContract,
   rows: readonly Record<string, unknown>[]
 ): Promise<Map<string, string>> {
-  const labelRows: { variant_id: string; name: string; label: string }[] =
+  const options: VariantOptionLabel[] =
     rows.length === 0
       ? []
       : await client
@@ -408,16 +409,9 @@ async function variantLabels(
           .join('attributes as a', 'a.id', 'o.attribute_id')
           .orderBy('x.position')
           .select('o.variant_id', 'a.name', 'v.label')
-  return new Map(
-    rows.map((row) => [
-      row.id as string,
-      row.is_default
-        ? 'Default'
-        : labelRows
-            .filter((label) => label.variant_id === row.id)
-            .map((label) => `${label.name}: ${label.label}`)
-            .join(' / '),
-    ])
+  return labelVariants(
+    rows.map((row) => ({ id: row.id as string, is_default: row.is_default as boolean })),
+    options
   )
 }
 
