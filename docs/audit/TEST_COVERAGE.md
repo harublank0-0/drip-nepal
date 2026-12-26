@@ -21,6 +21,8 @@ Part of the audit of 2026-12-26 ([plan](AUDIT_PLAN.md)). The strategy and the li
 
 `T-OPS-025` was changed: it asked that every queue has a rule for its failed jobs, and the heartbeat has none by design. It now names that one exception, and still fails for any other.
 
+**After the changes:** 7,516 tests (3,304 unit, 3,894 functional, 318 concurrency), 0 failed, 0 skipped (the S3 server was running this time), run in six parts on three databases. The static checks pass as before. Changes made after that run touch the money test, the server's alert and deploy scripts, their tests and texts; the money test and the alert tests were run again.
+
 ## 3. Where tests do not reach
 
 - **The outside:** Nepal Can Move, the SMS and mail servers are stand-ins in tests. What the courier really answers is unverified (VX-16).
