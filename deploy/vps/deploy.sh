@@ -1,5 +1,5 @@
 #!/bin/bash
-# On the server, in the git clone (~/dripnepal/app): build, migrate and start a commit from GitHub.
+# On the server, in the git clone (/srv/dripnepal/app): build, migrate and start a commit from GitHub.
 #   deploy/vps/deploy.sh               # origin/main
 #   deploy/vps/deploy.sh <commit|tag>  # that one; going back is the same command
 # Going back changes the code only: an older commit runs no release step, and migrations only add,
@@ -9,7 +9,7 @@ set -euo pipefail
 # All of it is in main(), which bash reads whole before running: the checkout replaces this file.
 main() {
 cd "$(dirname "${BASH_SOURCE[0]}")"
-export ENV_DIR=${ENV_DIR:-$HOME/dripnepal/env}
+export ENV_DIR=${ENV_DIR:-/srv/dripnepal/env}
 DEPLOYED=$ENV_DIR/../deployed
 # The commit whose release step last began: the database may hold its schema, whatever came after.
 SCHEMA_AT=$ENV_DIR/../schema

@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
-export ENV_DIR=${ENV_DIR:-$HOME/dripnepal/env}
+export ENV_DIR=${ENV_DIR:-/srv/dripnepal/env}
 export APP_RELEASE=${APP_RELEASE:-setup}
 command -v openssl > /dev/null || { echo "openssl is missing" >&2; exit 1; }
 mkdir -p "$ENV_DIR"
