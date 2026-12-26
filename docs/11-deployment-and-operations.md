@@ -766,6 +766,10 @@ Notes on the file:
 
 The env files are the "host secret store" of [03 §12.6](03-system-architecture.md#126-configuration-and-secrets) and [07 §5.6](07-security-threat-model-and-permissions.md#56-secret-management-and-rotation) for this topology. They are plain files readable by root: that is the tradeoff of a single VM without a secrets service. The mitigations are the small number of people with root (§14), provider disk encryption at rest [Assumption; confirmed with the other provider facts of §1.2], and rotation per 07 §5.6.
 
+### 4.7 Production on a shared VPS (2026-12-26)
+
+The product owner decided to go live on an existing server, with no staging ([risks §2.3](risks-and-open-decisions.md#23-decision-log)). Until a host of its own exists, [`deploy/vps`](../deploy/vps/README.md) is production, and it differs from this document: PostgreSQL 18 runs in a container on the same host, over TLS with a private authority (no managed database, no point-in-time recovery); a Cloudflare Tunnel replaces the origin certificate and the firewall of §3.3, and no port is published; the image is built on the host from a git clone read with a read-only deploy key, not pulled by digest (§5); the nightly dump runs as a Compose service from cron, without `deploy/bin/backup`; `web` and `worker` share one R2 token; no error tracker is set.
+
 ---
 
 ## 5. CI/CD and release promotion
