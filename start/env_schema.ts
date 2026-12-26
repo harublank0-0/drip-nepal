@@ -208,6 +208,9 @@ export const envSchema = {
   // The CSP report endpoint of the error tracker's project (docs/07 §7.3, docs/11 §9.6).
   CSP_REPORT_URI: Env.schema.string.optional({ format: 'url', tld: false }),
 
+  // The worker's heartbeat address at an uptime monitor, a secret (docs/11 §7.2); unset, no ping.
+  HEARTBEAT_URL: Env.schema.secret.optional(),
+
   // Courier callbacks (docs/04a §9.14, M6): the key ring that derives each account's URL
   // token, and the active key; production requires them. Older keys still verify (rotation).
   COURIER_CALLBACK_KEYS: optionalKeyRing,

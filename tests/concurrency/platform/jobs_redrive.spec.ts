@@ -20,7 +20,7 @@ import { useJobBoss } from '#tests/support/jobs'
 /*
  * T-OPS-025: `node ace jobs:redrive` (docs/09 §9.7) applies each queue's
  * dead-letter rule of docs/11 §8.2 and nothing else:
- * - every queue of `JOB_QUEUES` has a rule in `DEAD_LETTER_RULES`;
+ * - every queue of `JOB_QUEUES` but `platform.heartbeat` has a rule in `DEAD_LETTER_RULES`;
  * - a name that is not the dead-letter queue of an application queue
  *   (`dlq.refunds.execute` included, until that queue joins with its
  *   job-by-job mode), a limit out of range or not a number, `--discard` on
@@ -93,8 +93,19 @@ test.group('T-OPS-025 jobs:redrive applies the dead-letter rule of each queue', 
     return cleanUp
   })
 
-  test('T-OPS-025 every queue of JOB_QUEUES has a dead-letter rule', ({ assert }) => {
-    assert.sameMembers(Object.keys(DEAD_LETTER_RULES), Object.keys(JOB_QUEUES))
+  test('T-OPS-025 every queue of JOB_QUEUES with dead letters has a dead-letter rule', ({
+    assert,
+  }) => {
+    // `platform.heartbeat` alone keeps none (docs/11 §8.2).
+    const without = Object.entries(JOB_QUEUES).filter(([, queue]) => 'deadLetter' in queue)
+    assert.deepEqual(
+      without.map(([name]) => name),
+      ['platform.heartbeat']
+    )
+    assert.sameMembers(
+      [...Object.keys(DEAD_LETTER_RULES), 'platform.heartbeat'],
+      Object.keys(JOB_QUEUES)
+    )
   })
 
   test('T-OPS-025 {label} exits 1 and changes nothing')
