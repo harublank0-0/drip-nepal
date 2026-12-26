@@ -3,7 +3,7 @@ import { usePage } from '@inertiajs/react'
 import { Link } from '@adonisjs/inertia/react'
 import { ShoppingBagIcon } from 'lucide-react'
 import type { Data } from '@generated/data'
-import { memberRoutesOpen } from '@shared/ui/shop_access'
+import { MyShopsLink } from '~/components/common/my_shops_link'
 import { signInTo } from '@shared/ui/storefront_paths'
 import { t } from '~/lib/i18n'
 import { CategoryMenu, type CurrentPage } from '~/components/common/category_menu'
@@ -71,21 +71,23 @@ const COUNT_CAP = 99
 
 export function StorefrontHeader() {
   const { props, url, component } = usePage<Data.SharedProps>()
-  const { user, seller_shops: shops, cart_count: cartCount, chat } = props
+  const { user, cart_count: cartCount, chat } = props
   const { store, paths } = useStorefront()
   const onHero = component === 'storefront/home' && props.checkout.enabled
   const over = useOverHero(onHero)
   const here = url.split('?')[0]
   const current: CurrentPage = (path) => (path === here ? 'page' : undefined)
-  // Only a shop whose overview opens for this user (docs/07 §4.4) gets the link.
-  const shop = shops?.find((candidate) => memberRoutesOpen(candidate.status, candidate.role))
   const countLabel = cartCount > COUNT_CAP ? `${COUNT_CAP}+` : String(cartCount)
   // The dot and the longer names need an unread answer, nothing at 0 or without a count, and the
   // link they point to: a customer or a guest with a conversation.
   const newReplies = chat.has_conversations && chat.unread !== null && chat.unread > 0
 
   // The account links, for the row from `lg` and for the phone menu.
-  const accountLinks = (linkClass: string, signOut: ComponentProps<typeof SignOutButton> = {}) => {
+  const accountLinks = (
+    linkClass: string,
+    signOut: ComponentProps<typeof SignOutButton> = {},
+    inSheet = false
+  ) => {
     // The same link for a signed-in customer and for a guest browser: it opens the page that is theirs.
     const messages = chat.has_conversations ? (
       <Link
@@ -99,11 +101,7 @@ export function StorefrontHeader() {
     ) : null
     return user ? (
       <>
-        {shop && (
-          <Link route="seller.overview" routeParams={{ shopSlug: shop.slug }} className={linkClass}>
-            {t('common.account.shop_link')}
-          </Link>
-        )}
+        <MyShopsLink className={linkClass} expanded={inSheet} />
         {messages}
         <Link route="account.overview" className={linkClass}>
           {t('common.account.link')}
@@ -138,7 +136,7 @@ export function StorefrontHeader() {
         <div className="flex items-center">
           <MobileMenu
             current={current}
-            account={accountLinks(SHEET_ACCOUNT_LINK)}
+            account={accountLinks(SHEET_ACCOUNT_LINK, {}, true)}
             newReplies={newReplies}
           />
           {store ? (

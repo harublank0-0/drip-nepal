@@ -5,7 +5,7 @@
  * the owner only while it is `pending_review` or `rejected`, and never once
  * it is `closed`. The server's gate (`shopGateAllows` in
  * app/modules/shops/permissions.ts) and the links of the seller UI (the
- * public header's "Your shop", the shop switcher) use this one rule, so the
+ * public headers' shop link and menu, the shop switcher) use this one rule, so the
  * UI never links to a page that answers 403. `role` is `owner` or the
  * member's role.
  */
