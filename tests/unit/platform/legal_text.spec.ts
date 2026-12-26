@@ -64,4 +64,28 @@ test.group('T-UI-036 legal document text', () => {
       assert.isAbove(text.blocks.length, 0, slug)
     }
   })
+
+  test('T-UI-036 the current {slug} text covers {topic}')
+    .with([
+      // Launch gate G4 (01 §5.5): who reads chats and for how long, and who gets an order text.
+      { slug: 'privacy' as const, topic: 'chats', says: 'Only you and the shop see your chat.' },
+      { slug: 'privacy' as const, topic: 'how long', says: '12 months after its last message' },
+      { slug: 'privacy' as const, topic: 'guest email', says: 'email address only for the chat' },
+      { slug: 'privacy' as const, topic: 'photos', says: 'If you want a photo removed' },
+      { slug: 'privacy' as const, topic: 'order texts', says: 'Nest SMS' },
+      { slug: 'privacy' as const, topic: 'the courier', says: 'Nepal Can Move' },
+      // REG-16, REG-20 and REG-10: the door, the return window and complaints.
+      {
+        slug: 'terms' as const,
+        topic: 'the door',
+        says: 'Nobody may ask you for more at the door',
+      },
+      { slug: 'terms' as const, topic: 'returns', says: 'within 7 days of delivery' },
+      { slug: 'terms' as const, topic: 'complaints', says: 'in writing within 15 days' },
+    ])
+    .run(({ assert }, { slug, says }) => {
+      const { version } = LEGAL_DOCUMENTS[slug]
+      const path = join(process.cwd(), 'resources', 'legal', slug, `${version}.md`)
+      assert.include(readFileSync(path, 'utf8'), says)
+    })
 })
