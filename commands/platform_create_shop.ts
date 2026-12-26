@@ -3,13 +3,13 @@ import { BaseCommand, flags } from '@adonisjs/core/ace'
 import type { CommandOptions } from '@adonisjs/core/types/ace'
 import { errors as vineErrors } from '@vinejs/vine'
 import BootstrapOwnerShop, {
-  OwnerHasShop,
+  OwnerAtShopLimit,
   OwnerNotEligible,
   ShopSlugTaken,
   type OwnerShopInput,
 } from '#modules/shops/actions/bootstrap_owner_shop'
 import { accountByEmail } from '#modules/identity/queries'
-import { ownsAnyShop } from '#modules/shops/queries'
+import { shopLimitReached } from '#modules/shops/queries'
 import { maskEmail } from '#shared/format/email'
 import {
   createOwnerShopValidator,
@@ -18,7 +18,7 @@ import {
 
 /*
  * `node ace platform:create-shop` (docs/09 §9.8, proposed; docs/12 §9 part
- * 1): creates the product owner's own shop for the single-seller launch,
+ * 1): creates a shop of the product owner's for the single-seller launch,
  * active at once, with no application or review, and records the owner's
  * acceptance of the current seller agreement version (a draft, 04a §6.4).
  *
@@ -36,18 +36,19 @@ import {
  *   have no flag: both are always asked at a prompt and never reach shell
  *   history or the process list.
  * - The owner's email and the slug are checked first, then whether the
- *   owner exists, is `active` and owns no shop, all before any prompt, as
- *   `platform:create-admin` refuses early (docs/09 §9.1); the action checks
- *   the owner again under its locks.
+ *   owner exists, is `active` and is below `max_shops_per_owner` (01
+ *   AC-FR-SHOP-001-2), all before any prompt, as `platform:create-admin`
+ *   refuses early (docs/09 §9.1); the action checks the owner again under
+ *   its locks.
  * - A prompt needs a terminal: without one the command exits 1 at once.
  *
  * The output names the owner's address masked and the run's ID, which the
  * agreement row and the audit row carry as `request_id`. The command
  * parses input and calls the shops entry action, which holds the locks,
  * the checks and the audit row. Exit 1, with nothing written, for an
- * unknown or inactive owner, an owner who already owns a shop (so a second
- * run changes nothing), a taken, reserved or malformed slug, or invalid
- * input. No TOTP is asked: see docs/09 §9.8 "Why no TOTP".
+ * unknown or inactive owner, an owner at the shop limit, a taken, reserved
+ * or malformed slug (so the same run made twice changes nothing the second
+ * time), or invalid input. No TOTP is asked: see docs/09 §9.8 "Why no TOTP".
  * Verified by T-SHOP-007.
  */
 
@@ -62,7 +63,7 @@ export const RETURN_POLICY_PROMPT = 'Return policy shown on product pages (one l
 export default class PlatformCreateShop extends BaseCommand {
   static commandName = 'platform:create-shop'
   static description =
-    "Create the owner's shop for the single-seller launch, active, with the seller agreement recorded"
+    "Create a shop of the owner's for the single-seller launch, active, with the seller agreement recorded"
   static options: CommandOptions = { startApp: true }
 
   @flags.string({ description: "E-mail of the owner's existing active account" })
@@ -151,8 +152,9 @@ export default class PlatformCreateShop extends BaseCommand {
       this.#ownerNotEligible(owner?.status ?? null)
       return null
     }
-    if (await ownsAnyShop(owner.userId)) {
-      this.#ownerHasShop()
+    const limit = await shopLimitReached(owner.userId)
+    if (limit !== null) {
+      this.#ownerAtShopLimit(limit)
       return null
     }
 
@@ -221,8 +223,8 @@ export default class PlatformCreateShop extends BaseCommand {
     } catch (error) {
       if (error instanceof OwnerNotEligible) {
         this.#ownerNotEligible(error.status)
-      } else if (error instanceof OwnerHasShop) {
-        this.#ownerHasShop()
+      } else if (error instanceof OwnerAtShopLimit) {
+        this.#ownerAtShopLimit(error.limit)
       } else if (error instanceof ShopSlugTaken) {
         this.logger.error('Another shop holds this slug; choose another')
         this.exitCode = 1
@@ -242,8 +244,11 @@ export default class PlatformCreateShop extends BaseCommand {
     this.exitCode = 1
   }
 
-  #ownerHasShop() {
-    this.logger.error('This account already owns a shop; nothing changed')
+  #ownerAtShopLimit(limit: number) {
+    this.logger.error(
+      `This account is at the limit of ${limit} shops per owner ` +
+        '(max_shops_per_owner; shops in review, active or suspended); nothing changed'
+    )
     this.exitCode = 1
   }
 }

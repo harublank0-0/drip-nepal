@@ -16,7 +16,7 @@ import {
   type DeliveryOffer,
   type ShopShippingView,
 } from '#modules/logistics/queries'
-import { settingIn } from '#modules/platform/settings'
+import { settingIn, wholeNumberSetting } from '#modules/platform/settings'
 
 /*
  * The shops module's reads for other layers (docs/09 §2.2: a module's
@@ -379,14 +379,33 @@ export async function holdsAcceptedAgreement(
   return row !== null
 }
 
+// The seeded default of `max_shops_per_owner` (04a §15.1) [Assumption A-21].
+const MAX_SHOPS_PER_OWNER_DEFAULT = 3
+
 /*
- * Whether a user owns a shop in any status, for `platform:create-shop` to
- * refuse before it asks anything (docs/09 §9.8). Its action checks again
- * under its locks.
+ * The limit `max_shops_per_owner` when the user is at it, else null (01
+ * AC-FR-SHOP-001-2): it counts the shops the user owns in `pending_review`,
+ * `active` or `suspended`, so a `rejected` or `closed` one does not count.
+ * `platform:create-shop` asks before it asks anything (docs/09 §9.8), and
+ * its action again in its own transaction, passed as `client`, under its
+ * locks.
  */
-export async function ownsAnyShop(userId: string) {
-  const row = await db.from('shops').where('owner_user_id', userId).select('id').first()
-  return row !== null
+export async function shopLimitReached(
+  userId: string,
+  client: QueryClientContract = db.connection()
+): Promise<number | null> {
+  const key = 'max_shops_per_owner'
+  const limit = wholeNumberSetting(
+    key,
+    await settingIn<unknown>(client, key, MAX_SHOPS_PER_OWNER_DEFAULT),
+    MAX_SHOPS_PER_OWNER_DEFAULT
+  )
+  const counted: unknown[] = await client
+    .from('shops')
+    .where('owner_user_id', userId)
+    .whereIn('status', ['pending_review', 'active', 'suspended'])
+    .select('id')
+  return counted.length >= limit ? limit : null
 }
 
 /*

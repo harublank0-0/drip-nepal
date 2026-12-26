@@ -3,6 +3,8 @@ import app from '@adonisjs/core/services/app'
 import db from '@adonisjs/lucid/services/db'
 import { UserFactory } from '#database/factories/user_factory'
 import { MIGRATOR_CONNECTION } from '#tests/support/database'
+import BootstrapOwnerShop, { OwnerAtShopLimit } from '#modules/shops/actions/bootstrap_owner_shop'
+import { ownerShopInput } from '#tests/support/shops'
 import PlatformCreateShop, {
   GRIEVANCE_NAME_PROMPT,
   GRIEVANCE_PHONE_PROMPT,
@@ -10,47 +12,57 @@ import PlatformCreateShop, {
 
 /*
  * T-SHOP-007, the concurrent case (docs/09 §9.8 "Concurrency"): two runs
- * for the same owner started at the same moment, with different slugs,
- * leave exactly one shop; one run commits and the other exits 1 having
- * written nothing. The advisory lock and the owner's row lock serialise
- * them, so the second finds the first's shop.
+ * for an owner one shop below `max_shops_per_owner` (3 [A-21]), started at
+ * the same moment with different slugs, leave exactly the limit; one run
+ * commits and the other exits 1 having written nothing. The advisory lock
+ * and the owner's row lock serialise them, so the second counts the first's
+ * shop. Two command runs may not overlap inside the action (the second can
+ * be refused by the early check), so a second case starts the action itself
+ * twice at once, for several owners.
  *
  * The runs commit for real, so the test deletes what they wrote, as the
  * migrator, with the retention exemption for the append-only agreement and
  * audit rows (docs/10 §3.3).
  */
 
-let owner: { id: string; email: string } | null = null
+let owners: string[] = []
 
 async function cleanUp() {
-  if (!owner) return
+  if (owners.length === 0) return
   const trx = await db.connection(MIGRATOR_CONNECTION).transaction()
   try {
     await trx.rawQuery(`SET LOCAL dripnepal.retention_purge = 'on'`)
-    const shops = await trx.from('shops').where('owner_user_id', owner.id).select('id')
+    const shops = await trx.from('shops').whereIn('owner_user_id', owners).select('id')
     const ids = shops.map((shop) => shop.id as string)
     if (ids.length > 0) {
       await trx.from('audit_logs').whereIn('shop_id', ids).delete()
       await trx.from('shop_agreements').whereIn('shop_id', ids).delete()
       await trx.from('shops').whereIn('id', ids).delete()
     }
-    await trx.from('users').where('id', owner.id).delete()
+    await trx.from('users').whereIn('id', owners).delete()
     await trx.commit()
   } catch (error) {
     await trx.rollback()
     throw error
   }
-  owner = null
+  owners = []
+}
+
+// A new owner one shop below the limit.
+async function ownerWithTwoShops() {
+  const user = await UserFactory.create()
+  owners.push(user.id)
+  for (let n = 0; n < 2; n++) {
+    await new BootstrapOwnerShop().execute(ownerShopInput(user.email))
+  }
+  return user
 }
 
 test.group('T-SHOP-007 platform:create-shop under concurrency', (group) => {
   group.each.teardown(cleanUp)
 
-  test('T-SHOP-007 two runs for one owner at the same moment leave exactly one shop', async ({
-    assert,
-  }) => {
-    const user = await UserFactory.create()
-    owner = { id: user.id, email: user.email }
+  test('T-SHOP-007 two runs at one below the limit leave exactly the limit', async ({ assert }) => {
+    const user = await ownerWithTwoShops()
     const stamp = Date.now().toString(36)
 
     const ace = await app.container.make('ace')
@@ -80,17 +92,30 @@ test.group('T-SHOP-007 platform:create-shop under concurrency', (group) => {
       [0, 1]
     )
     const shops = await db.from('shops').where('owner_user_id', user.id).select('id')
-    assert.lengthOf(shops, 1)
-    // The run that lost wrote nothing: one agreement row and one audit row in all.
-    const agreements = await db
-      .from('shop_agreements')
-      .where('shop_id', shops[0].id)
-      .count('* as n')
-    assert.equal(Number(agreements[0].n), 1)
+    assert.lengthOf(shops, 3)
+    // The run that lost wrote nothing: one agreement row and one audit row per shop.
+    const ids = shops.map((shop) => shop.id as string)
+    const agreements = await db.from('shop_agreements').whereIn('shop_id', ids).select('id')
+    assert.lengthOf(agreements, 3)
     const audits = await db
       .from('audit_logs')
-      .where({ action: 'shop.bootstrap', shop_id: shops[0].id })
-      .count('* as n')
-    assert.equal(Number(audits[0].n), 1)
+      .where('action', 'shop.bootstrap')
+      .whereIn('shop_id', ids)
+      .select('id')
+    assert.lengthOf(audits, 3)
+  }).timeout(30_000)
+
+  test('T-SHOP-007 the action run twice at once holds the limit on its own', async ({ assert }) => {
+    for (let round = 0; round < 5; round++) {
+      const user = await ownerWithTwoShops()
+      const action = new BootstrapOwnerShop()
+      const results = await Promise.allSettled(
+        [1, 2].map(() => action.execute(ownerShopInput(user.email)))
+      )
+      const refusals = results.filter((result) => result.status === 'rejected')
+      assert.lengthOf(refusals, 1)
+      assert.instanceOf(refusals[0].reason, OwnerAtShopLimit)
+      assert.lengthOf(await db.from('shops').where('owner_user_id', user.id).select('id'), 3)
+    }
   }).timeout(30_000)
 })
