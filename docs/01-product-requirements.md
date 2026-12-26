@@ -952,7 +952,7 @@ R3 · **Could** · J-11
 
 R1 · **Must** · J-01 · `listProducts` · T-UI area, T-PERF-001 · Fixes RF-27
 
-- AC-FR-SRCH-001-1: `/men`, `/women`, `/c/{categorySlug}`, `/search` and `/shops/{shopSlug}` support these filters: category subtree, audience, size (per size system), colour, price range, brand, shop, in stock only, except a filter the path already sets (the audience of `/men`, `/women` and the navigation entries; edited 2026-11-27, note 47).
+- AC-FR-SRCH-001-1: `/men`, `/women`, `/c/{categorySlug}`, `/search` and `/shops/{shopSlug}/products` support these filters: category subtree, audience, size (per size system), colour, price range, brand, shop, in stock only, except a filter the path already sets (the audience of `/men`, `/women` and the navigation entries; edited 2026-11-27, note 47; a store's filters are on its catalogue since 2026-12-26, note 97).
 - AC-FR-SRCH-001-2: Sort options are newest, price low to high, price high to low, and relevance (search only). Ties are broken by product ID, so paging never repeats or skips a product.
 - AC-FR-SRCH-001-3: Page-number pagination with `per_page` ≤ 48 (default 24) and `page` ≤ 100. Unknown or invalid parameters return 400 `INVALID_QUERY_PARAMETER` (API) or are dropped with a canonical redirect (pages).
 - AC-FR-SRCH-001-4: All filter, sort and page state is in the URL. Reloading, sharing a link or using Back shows the same results, and the server-rendered HTML matches the client.
