@@ -203,6 +203,7 @@ export function DeliveryStep({ headingRef, ...props }: Props) {
       <LazyAddressForm
         provinces={props.provinces}
         saved={null}
+        account={account}
         hasAddresses={addresses.length > 0}
         onDone={() => props.onAddDone()}
         onCancel={addresses.length > 0 ? props.onAddCancel : undefined}

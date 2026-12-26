@@ -83,7 +83,7 @@ export async function codLimits(client: QueryClientContract = db.connection()): 
  * on the plain connection, as the controller of a guest's `placeOrder` builds its limiter. The
  * default is the seeded value and applies when the key is not seeded.
  */
-export const GUEST_ORDERS_DEFAULT = 5
+export const GUEST_ORDERS_DEFAULT = 30
 
 export async function guestOrdersPerNetworkHour(
   client: QueryClientContract = db.connection()

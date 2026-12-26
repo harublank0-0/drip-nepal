@@ -234,6 +234,7 @@ test.group('T-ORD-016 listShopOrders', (group) => {
       // The first line, by the names it was bought under.
       lead_item: { title: 'Kurta suruwal', variant_label: '', photo: null },
       total: npr(110000),
+      not_supplied: null,
       payment: { method: 'cod', status: 'awaiting_collection' },
       shipment_status: null,
       recipient_masked: SNAPSHOT_MASKED,

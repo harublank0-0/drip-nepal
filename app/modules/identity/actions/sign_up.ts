@@ -16,7 +16,7 @@ import { withTx } from '#modules/platform/tx'
  * TM-09, AC-FR-IAM-001-2, RF-38):
  *
  * 1. `signup_ip` takes a point for the client network before anything else,
- *    so a blocked network costs no hash (docs/06 §9.1; 429 past 5 an hour).
+ *    so a blocked network costs no hash (docs/06 §9.1; 429 past 30 an hour).
  * 2. The password is hashed before the email is looked up, so both branches
  *    spend one scrypt hash (TM-09). The phone, required since 2026-11-30, is
  *    encrypted with its blind index and last four digits (docs/04 §2.9).

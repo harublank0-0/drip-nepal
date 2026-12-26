@@ -94,6 +94,7 @@
   "addresses.form.recipient_name_rule": "Enter the recipient's name, up to {max} characters.",
   "addresses.form.recipient_phone": "Recipient's mobile number",
   "addresses.form.recipient_phone_help": "The courier calls this number. A Nepali mobile number, like 98XXXXXXXX.",
+  "addresses.form.recipient_phone_help_own": "The courier calls this number. Leave this empty to use your own number, which ends in {last4}.",
   "addresses.form.recipient_phone_help_saved": "The saved number ends in {last4}. Leave this empty to keep it, or type a new number.",
   "addresses.form.recipient_phone_rule": "Enter a 10-digit mobile number starting with 96, 97 or 98.",
   "addresses.form.province_search": "Search provinces",

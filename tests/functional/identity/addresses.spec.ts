@@ -7,6 +7,7 @@ import { toProblem } from '#exceptions/to_problem'
 import { createAddress, type CreateAddressCommand } from '#modules/identity/actions/create_address'
 import { deleteAddress } from '#modules/identity/actions/delete_address'
 import { updateAddress } from '#modules/identity/actions/update_address'
+import { encryptedPhone } from '#modules/identity/internal/phone'
 import { decryptField } from '#modules/platform/crypto/field_decrypter'
 import { signIn } from '#tests/support/courier_http'
 import { CIPHERTEXT, refused } from '#tests/support/schema_rows'
@@ -181,6 +182,14 @@ function create(client: Guest, overrides: Record<string, unknown> = {}) {
   return postJson(client, ADDRESSES, addressBody(overrides))
 }
 
+async function setAccountPhone(userId: string, e164: string | null) {
+  const { enc, hash, last4 } = encryptedPhone(e164)
+  await db
+    .from('users')
+    .where('id', userId)
+    .update({ phone_enc: enc, phone_hash: hash, phone_last4: last4 })
+}
+
 // Creates an address over HTTP and answers it; anything but 201 fails the test.
 async function created(client: Guest, overrides: Record<string, unknown> = {}) {
   const response = await create(client, overrides)
@@ -250,6 +259,43 @@ test.group('T-IAM-009 listAddresses and createAddress', (group) => {
       assert.notInclude(response.text, '_enc')
     }
   })
+
+  test("T-IAM-009 createAddress without a phone takes the account's own number, and answers its last four digits only [AC-FR-IAM-012-7]", async ({
+    assert,
+  }) => {
+    const { user, client } = await signedIn()
+    await setAccountPhone(user.id, '+9779861122334')
+
+    const address = await created(client, { recipient_phone: undefined })
+    assert.equal(address.recipient_phone_last4, '2334')
+    assert.notInclude(JSON.stringify(address), '9861122334')
+    const row = await rowOf(address.id)
+    assert.equal(
+      decryptField(row.recipient_phone_enc, 'user_addresses.recipient_phone_enc'),
+      '+9779861122334'
+    )
+
+    // A number sent wins over the account's.
+    const other = await created(client, { recipient_phone: '9841234567' })
+    assert.equal(other.recipient_phone_last4, '4567')
+  })
+
+  test(
+    'T-IAM-009 createAddress answers 422 required on recipient_phone for {label} and writes nothing [AC-FR-IAM-012-7]'
+  )
+    .with([
+      { label: 'an account without a phone', own: null, body: { recipient_phone: undefined } },
+      { label: 'a null phone', own: '+9779861122334', body: { recipient_phone: null } },
+      { label: 'an empty phone', own: '+9779861122334', body: { recipient_phone: '' } },
+    ])
+    .run(async ({ assert }, { own, body }) => {
+      const { user, client } = await signedIn()
+      await setAccountPhone(user.id, own)
+      const response = await create(client, body)
+      assert.equal(response.status, 422, response.text)
+      assert.deepEqual(problemFields(response.body), [['recipient_phone', 'required']])
+      assert.lengthOf(await rowsOf(user.id), 0)
+    })
 
   test('T-IAM-009 createAddress answers 201 with the address, its text trimmed and in NFC, its place named from the reference data [AC-FR-IAM-012-1]', async ({
     assert,

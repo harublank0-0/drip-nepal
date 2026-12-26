@@ -1,3 +1,4 @@
+import { listedTotalMinor } from '#shared/ui/listed_total'
 import { randomUUID } from 'node:crypto'
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
@@ -363,6 +364,16 @@ test.group('T-ORD-003 rejecting some items', (group) => {
     // The list leads with a line that is still sent, and counts what is.
     assert.equal(queue.body.data[0].item_count, 1)
     assert.include(queue.body.data[0].lead_item.variant_label, 'White')
+
+    // Both lists take off what the order's own page does, and keep the total as placed beside it.
+    const listed = await call(order.client, 'GET', '/api/v1/me/orders')
+    const [row] = listed.body.data
+    assert.equal(row.grand_total.amount_minor, PLACED_TOTAL)
+    assert.deepEqual(row.not_supplied, parcel.not_supplied)
+    assert.equal(listedTotalMinor(row.grand_total, row.not_supplied), BLACK + FEE)
+    const [sold] = queue.body.data
+    assert.equal(sold.total.amount_minor, PLACED_TOTAL)
+    assert.equal(listedTotalMinor(sold.total, sold.not_supplied), BLACK + FEE)
   })
 
   test('T-ORD-003 T-SEC-001 the refusals write nothing', async ({ assert }) => {

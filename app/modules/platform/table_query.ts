@@ -14,12 +14,12 @@ import {
  * a module writes; what a request sends is only ever a binding.
  */
 
-// A column a sort may use: its value as a cursor carries it, and the rows after and before a
+// A column, or an expression of columns, that a sort may use: its value as a cursor carries it, and the rows after and before a
 // cursor's key in ascending order.
 export type SortedColumn = {
-  column: string
-  idColumn: string
   keySql: string
+  ascSql: string
+  descSql: string
   afterSql: string
   beforeSql: string
 }
@@ -30,9 +30,9 @@ export const sortedColumn = (
   type: 'timestamptz' | 'bigint' | 'text',
   key: string
 ): SortedColumn => ({
-  column,
-  idColumn,
   keySql: `${key} AS sort_key`,
+  ascSql: `${column} ASC, ${idColumn} ASC`,
+  descSql: `${column} DESC, ${idColumn} DESC`,
   afterSql: `(${column}, ${idColumn}) > (?::${type}, ?::uuid)`,
   beforeSql: `(${column}, ${idColumn}) < (?::${type}, ?::uuid)`,
 })
@@ -60,8 +60,10 @@ export function inListOrder<Row>(
   limit: number
 ) {
   const ascending = (direction === 'asc') !== (seek?.back ?? false)
-  const way = ascending ? 'asc' : 'desc'
-  query.select(db.raw(by.keySql)).orderBy(by.column, way).orderBy(by.idColumn, way).limit(limit)
+  query
+    .select(db.raw(by.keySql))
+    .orderByRaw(ascending ? by.ascSql : by.descSql)
+    .limit(limit)
   if (seek) query.whereRaw(ascending ? by.afterSql : by.beforeSql, [seek.key, seek.id])
   return query
 }

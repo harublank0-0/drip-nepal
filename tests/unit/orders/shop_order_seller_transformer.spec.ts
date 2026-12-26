@@ -111,7 +111,7 @@ const listItem = (overrides: Partial<ShopOrderListItem> = {}): ShopOrderListItem
   itemCount: 2,
   leadItem: { title: 'Crew tee', variantLabel: 'Colour: Black / Size: M', photo: null },
   totalMinor: 269800,
-  payment: { method: 'cod', status: 'awaiting_collection' },
+  payment: { method: 'cod', status: 'awaiting_collection', amountMinor: 269800 },
   shipmentStatus: null,
   recipient: {
     recipientNameEnc: encryptField('Sita Shrestha', member('recipient_name_enc')),
@@ -147,6 +147,7 @@ test.group('T-ORD-016 the seller order transformer', () => {
       item_count: 2,
       lead_item: { title: 'Crew tee', variant_label: 'Colour: Black / Size: M', photo: null },
       total: { amount_minor: 269800, currency: 'NPR' },
+      not_supplied: null,
       payment: { method: 'cod', status: 'awaiting_collection' },
       shipment_status: 'pending',
       recipient_masked: MASKED,

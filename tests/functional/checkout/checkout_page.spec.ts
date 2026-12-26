@@ -262,12 +262,14 @@ test.group('T-CHK-018 the checkout page', (group) => {
     )
     assert.deepEqual(cart.shops[0].items_subtotal, { amount_minor: 389700, currency: 'NPR' })
 
-    // Exactly the two facts, and nothing else of the account.
-    assert.deepEqual(accountOf(view.page), { email_verified: true, has_phone: true })
-    assert.deepEqual(Object.keys(accountOf(view.page) as object).sort(), [
-      'email_verified',
-      'has_phone',
-    ])
+    // Exactly these facts, the phone as its last four digits, and nothing else of the account.
+    const user = await db.from('users').where('id', s.user.id).firstOrFail()
+    assert.deepEqual(accountOf(view.page), {
+      email_verified: true,
+      has_phone: true,
+      full_name: user.full_name,
+      phone_last4: user.phone_last4,
+    })
 
     // The address book as `/account/addresses` has it: the phone is its last four digits only.
     const [address] = addressesOf(view.page)
@@ -455,16 +457,22 @@ test.group('T-CHK-018 the checkout page', (group) => {
     const noPhone = await userWithCart({ phone: false })
     const withoutNumber = await html(noPhone.client, PATH)
     assert.equal(withoutNumber.status, 200)
-    assert.deepEqual(accountOf(withoutNumber.page), { email_verified: true, has_phone: false })
+    assert.include(accountOf(withoutNumber.page), {
+      email_verified: true,
+      has_phone: false,
+      phone_last4: null,
+    })
 
     const pending = await userWithCart({ state: 'pending_verification' })
     const unverified = await html(pending.client, PATH)
     assert.equal(unverified.status, 200)
-    assert.deepEqual(accountOf(unverified.page), { email_verified: false, has_phone: true })
-    // Nothing about the account's status, email or name is in the prop.
+    assert.include(accountOf(unverified.page), { email_verified: false, has_phone: true })
+    // Nothing about the account's status or email is in the prop.
     assert.deepEqual(Object.keys(accountOf(unverified.page) as object).sort(), [
       'email_verified',
+      'full_name',
       'has_phone',
+      'phone_last4',
     ])
   })
 

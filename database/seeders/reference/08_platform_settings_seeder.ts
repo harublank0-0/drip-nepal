@@ -36,8 +36,8 @@ export const PLATFORM_SETTING_DEFAULTS: Record<string, unknown> = {
   // OD-58 (re-decided 2026-11-22): live COD on platform-owned courier accounts stays off
   // until counsel, the accountant and NCM allow it; only a platform admin turns it on.
   platform_account_cod_enabled: false,
-  // A-60 (R1-S): guest orders one client network may place in an hour.
-  guest_orders_per_network_hour: 5,
+  // A-60 (R1-S): guest orders one client network may place in an hour (30 since 2026-12-25).
+  guest_orders_per_network_hour: 30,
   // Chat (FR-SHOP-015) is off until its parts ship; afterwards the switch is an emergency off.
   chat_enabled: false,
   // Chat part C3: new guest chats one client network may start in an hour. A setting, so an admin

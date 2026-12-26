@@ -120,6 +120,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
       placed_at: new Date(row.placed_at).toISOString(),
       status: 'placed',
       grand_total: npr(PLACED_TOTAL),
+      not_supplied: null,
       shop_order_count: 1,
       shop_orders: [{ number: `${placed.number}-1`, status: 'awaiting_acceptance' }],
     })
@@ -130,6 +131,7 @@ test.group('T-ORD-015 the account orders API', (group) => {
       placed_at: new Date(twoShopsRow.placed_at).toISOString(),
       status: 'placed',
       grand_total: npr(220000),
+      not_supplied: null,
       shop_order_count: 2,
       shop_orders: [
         { number: `${twoShops.number}-1`, status: 'awaiting_acceptance' },

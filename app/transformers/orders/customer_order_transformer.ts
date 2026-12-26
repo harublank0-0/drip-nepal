@@ -11,6 +11,7 @@ import { money } from '#transformers/catalog/storefront_transformer'
 import {
   confirmByJson,
   notSuppliedJson,
+  notSuppliedMinor,
 } from '#transformers/checkout/order_confirmation_transformer'
 
 /*
@@ -32,8 +33,9 @@ import {
  * masked from the snapshot's clear last four digits, even for its owner (06 §14.5).
  *
  * - `myOrderJson`: one item of `listMyOrders` (`CustomerOrderListItem`): the
- *   number, time, derived status (05 §6.2), grand total, the number of shop orders
- *   and each one's number and status.
+ *   number, time, derived status (05 §6.2), grand total as placed, what the units the shops could
+ *   not supply took off it (`not_supplied`), the number of shop orders and each one's number and
+ *   status.
  * - `customerOrderJson`: `getMyOrder`'s `CustomerOrder`. For each shop order: the
  *   shop's current slug and name; `late`, the flag of 05 §6.1, worked out for `now`
  *   (`isShopOrderLate`); the lines; the live shipment with its real status (the
@@ -55,11 +57,13 @@ const httpsOnly = (url: string | null) => (url !== null && url.startsWith('https
 export const maskedPhone = (last4: string) => `******${last4}`
 
 export function myOrderJson(order: MyOrder) {
+  const notSupplied = order.shopOrders.reduce((sum, one) => sum + notSuppliedMinor(one, one.cod), 0)
   return {
     number: order.number,
     placed_at: order.placedAt.toISOString(),
     status: order.status,
     grand_total: money(order.grandTotalMinor, 'NPR'),
+    not_supplied: notSupplied > 0 ? money(notSupplied, 'NPR') : null,
     shop_order_count: order.shopOrders.length,
     shop_orders: order.shopOrders.map((shopOrder) => ({
       number: shopOrder.number,

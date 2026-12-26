@@ -56,11 +56,15 @@ export const confirmByJson = (status: string, dueAt: Date | null, now: Date) =>
  * (05 §3.6): the total less the COD payment, whatever that payment's status. `null` when nothing
  * was taken off, for another method, and for a parcel that ended, which costs nothing.
  */
-export function notSuppliedJson(
+export function notSuppliedMinor(
   shopOrder: { status: string; totalMinor: number },
   cod: { amountMinor: number } | null
 ) {
-  const off = cod && !ENDED.has(shopOrder.status) ? shopOrder.totalMinor - cod.amountMinor : 0
+  return cod && !ENDED.has(shopOrder.status) ? shopOrder.totalMinor - cod.amountMinor : 0
+}
+
+export function notSuppliedJson(...parcel: Parameters<typeof notSuppliedMinor>) {
+  const off = notSuppliedMinor(...parcel)
   return off > 0 ? money(off, 'NPR') : null
 }
 

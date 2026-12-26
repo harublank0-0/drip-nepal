@@ -8,8 +8,13 @@ import type { GuestValues, Quote } from '@shared/ui/checkout_review'
  * JavaScript (T-UI-012).
  */
 
-// The `account` prop: the two facts the page needs before it asks anything (`checkoutAccountJson`).
-export type CheckoutAccount = { email_verified: boolean; has_phone: boolean }
+// The `account` prop: the facts the page needs before it asks anything (`checkoutAccountJson`).
+export type CheckoutAccount = {
+  email_verified: boolean
+  has_phone: boolean
+  full_name: string | null
+  phone_last4: string | null
+}
 
 // A guest's step-1 values, with the names of the places they chose, which the review shows.
 export type GuestDetails = {

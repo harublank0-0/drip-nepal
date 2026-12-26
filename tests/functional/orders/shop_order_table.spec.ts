@@ -297,6 +297,34 @@ test.group('T-ORD-116 the sorts of the orders table', () => {
       assert.deepEqual(back, expected)
     })
 
+  test('T-ORD-116 T-ORD-003 the total sorts by what the row shows: less the rejected units, as placed once the order ended', async ({
+    assert,
+  }) => {
+    const { shop, list } = await sellerShop()
+    const reduced = await orderOf(shop.shopId, hoursAgo(3), { shippingMinor: 50000 })
+    const plain = await orderOf(shop.shopId, hoursAgo(2), { shippingMinor: 40000 })
+    const ended = await orderOf(shop.shopId, hoursAgo(1), { shippingMinor: 45000 })
+    for (const one of [reduced, ended]) {
+      const payment = db.from('payments').where('shop_order_id', one.id)
+      await payment.decrement('amount_minor', 20000)
+    }
+    await reject(ended.id)
+    const expected = [ended.number, plain.number, reduced.number]
+    assert.deepEqual(numbersOf(await list({ sort: 'total_desc' })), expected)
+    const there: string[] = []
+    let cursor: string | null = null
+    do {
+      const page: ListBody = await list({
+        sort: 'total_asc',
+        limit: '1',
+        ...(cursor ? { cursor } : {}),
+      })
+      there.push(...numbersOf(page))
+      cursor = page.meta.next_cursor
+    } while (cursor !== null && there.length < 4)
+    assert.deepEqual(there, [...expected].reverse())
+  })
+
   test('T-ORD-116 due_desc needs status=awaiting_acceptance, as due_asc does', async ({
     assert,
   }) => {
